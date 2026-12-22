@@ -1,0 +1,93 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function myDocId() {
+      return myEmail().replace('[^a-z0-9]', '_');
+    }
+
+    function isSoleAdmin() {
+      return isSignedIn() && myEmail() == 'lxcky1762@gmail.com';
+    }
+
+    // User profiles & personal study snapshots
+    match /sf_users/{userId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSoleAdmin() || (
+        isSignedIn()
+        && request.resource.data.email.lower() == myEmail()
+        && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false)
+        && (!('banned' in request.resource.data) || request.resource.data.banned == (resource != null && 'banned' in resource.data ? resource.data.banned : false))
+        && (!('adminCoinGift' in request.resource.data) || (resource != null && request.resource.data.adminCoinGift == resource.data.adminCoinGift))
+      );
+      allow delete: if isSoleAdmin();
+    }
+
+    // System announcements & developer/PromptPay config (Admin write-only)
+    match /sf_system/{docId} {
+      allow read: if true;
+      allow write: if isSoleAdmin();
+    }
+
+    match /sf_announcements/{docId} {
+      allow read: if true;
+      allow write: if isSoleAdmin();
+    }
+
+    // Private 1-on-1 Direct Messages (readable/writable only by sender or recipient)
+    match /sf_dm_messages/{msgId} {
+      allow read: if isSignedIn() && (
+        resource.data.senderEmail == myEmail()
+        || resource.data.toEmail == myEmail()
+        || ('participants' in resource.data && myEmail() in resource.data.participants)
+      );
+      allow create: if isSignedIn() && request.resource.data.senderEmail == myEmail();
+      allow update, delete: if isSoleAdmin() || (isSignedIn() && resource.data.senderEmail == myEmail());
+    }
+
+    // Daily study leaderboard
+    match /sf_daily_rankings/{dayKey}/entries/{entryId} {
+      allow read: if true;
+      allow write: if isSignedIn() && request.resource.data.email.lower() == myEmail();
+    }
+
+    // Shared Study Rooms, Room Chat, Friendships, Nudges, Challenges, and Exams
+    match /sf_rooms/{roomId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    match /sf_room_messages/{msgId} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isSoleAdmin();
+    }
+
+    match /sf_exams/{examId} {
+      allow read: if true;
+      allow create, update: if isSignedIn();
+      allow delete: if isSoleAdmin();
+    }
+
+    match /sf_friendships/{pairId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    match /sf_nudges/{nudgeId} {
+      allow read, create: if isSignedIn();
+      allow delete: if isSoleAdmin();
+    }
+
+    match /sf_challenges/{challengeId} {
+      allow read, write: if isSignedIn();
+    }
+  }
+}
