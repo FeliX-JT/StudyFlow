@@ -6040,13 +6040,15 @@ nav.fixed.bottom-0 {
             e.preventDefault();
             const name = document.getElementById('room-name-input').value.trim();
             const code = 'STD-' + Math.floor(1000 + Math.random() * 9000);
+            const myUid = currentUser.uid || '';
             const newRoom = {
                 id: Date.now().toString(),
                 name,
                 code,
                 host: currentUser.name,
-                hostEmail: currentUser.email || '',
+                hostUid: myUid,
                 peers: [currentUser.name],
+                peerUids: myUid ? [myUid] : [],
                 createdAt: Date.now(),
                 updatedAt: Date.now()
             };
@@ -6073,13 +6075,17 @@ nav.fixed.bottom-0 {
         function joinRoom(roomId) {
             const room = globalData.rooms.find(r => r.id === roomId);
             if (!room) return;
+            const myUid = currentUser.uid || '';
+            if (!Array.isArray(room.peerUids)) room.peerUids = [];
+            const alreadyIn = myUid ? room.peerUids.includes(myUid) : room.peers.includes(currentUser.name);
 
-            if (!room.peers.includes(currentUser.name)) {
+            if (!alreadyIn) {
+                if (myUid) room.peerUids.push(myUid);
                 room.peers.push(currentUser.name);
                 room.updatedAt = Date.now();
                 saveGlobalData();
                 if (window.SF_FIREBASE && typeof window.SF_FIREBASE.upsertRoom === 'function') {
-                    window.SF_FIREBASE.upsertRoom(room);
+                    window.SF_FIREBASE.upsertRoom({ ...room, _op: 'join' });
                 }
             }
 
@@ -6092,8 +6098,8 @@ nav.fixed.bottom-0 {
             document.getElementById('active-room-title').innerText = room.name;
             document.getElementById('active-room-code').innerText = room.code;
 
-            // Show Disband button if User is Host
-            const isHost = room.host === currentUser.name;
+            // Show Disband button if User is Host (verified by UID when available)
+            const isHost = (room.hostUid && myUid) ? (room.hostUid === myUid) : (room.host === currentUser.name);
             const disbandContainer = document.getElementById('host-disband-btn-container');
             if (isHost) {
                 disbandContainer.classList.remove('hidden');
@@ -6109,17 +6115,23 @@ nav.fixed.bottom-0 {
             if (!userState.activeRoom) return;
             const room = globalData.rooms.find(r => r.id === userState.activeRoom);
             if (room) {
-                room.peers = room.peers.filter(p => p !== currentUser.name);
+                const myUid = currentUser.uid || '';
+                if (Array.isArray(room.peerUids) && myUid) {
+                    room.peerUids = room.peerUids.filter(u => u !== myUid);
+                }
+                const nmIdx = Array.isArray(room.peers) ? room.peers.indexOf(currentUser.name) : -1;
+                if (nmIdx !== -1) room.peers.splice(nmIdx, 1);
+                const remainingCount = (Array.isArray(room.peerUids) && myUid) ? room.peerUids.length : room.peers.length;
                 
                 // AUTO-DISBAND SYSTEM: IF PEERS REACH 0, AUTO DELETE ROOM
-                if (room.peers.length === 0) {
+                if (remainingCount === 0) {
                     globalData.rooms = globalData.rooms.filter(r => r.id !== room.id);
                     if (window.SF_FIREBASE && typeof window.SF_FIREBASE.deleteRoom === 'function') {
                         window.SF_FIREBASE.deleteRoom(room.id);
                     }
                 } else if (window.SF_FIREBASE && typeof window.SF_FIREBASE.upsertRoom === 'function') {
                     room.updatedAt = Date.now();
-                    window.SF_FIREBASE.upsertRoom(room);
+                    window.SF_FIREBASE.upsertRoom({ ...room, _op: 'leave' });
                 }
                 saveGlobalData();
             }
@@ -6203,7 +6215,10 @@ nav.fixed.bottom-0 {
                 : ((Array.isArray(usersDB) ? usersDB : []).find(u => u && u.name === peerName) || null);
             const cloudList = Array.isArray(window.__sfCloudRankUsers) ? window.__sfCloudRankUsers : [];
             let rankEntry = null;
-            if (profile && profile.email) {
+            if (profile && profile.uid) {
+                rankEntry = cloudList.find(r => r && (r.uid === profile.uid || r.id === profile.uid)) || null;
+            }
+            if (!rankEntry && profile && profile.email) {
                 const em = String(profile.email).trim().toLowerCase();
                 const dk = em.replace(/[^a-z0-9]/g, '_');
                 rankEntry = cloudList.find(r => r && (r.id === dk || String(r.email || '').toLowerCase() === em));
@@ -6624,9 +6639,10 @@ nav.fixed.bottom-0 {
                 const newExam = {
                     id, title, subject,
                     uploader: currentUser.name,
-                    uploaderEmail: currentUser.email || '',
+                    uploaderUid: currentUser.uid || '',
                     date: new Date().toLocaleDateString('en-CA'),
                     downloads: 0,
+                    downloadedBy: [],
                     status: 'approved',
                     fileName: file.name,
                     fileType: file.type || 'application/octet-stream',
@@ -6676,7 +6692,11 @@ nav.fixed.bottom-0 {
 
         function filterExamRepository() {
             const query = document.getElementById('exam-search-input').value.toLowerCase();
-            const filtered = globalData.exams.filter(e => e.title.toLowerCase().includes(query) || e.subject.toLowerCase().includes(query) || e.uploader.toLowerCase().includes(query));
+            const isAdmin = Boolean(currentUser && currentUser.isAdmin);
+            const filtered = globalData.exams.filter(e =>
+                (isAdmin || (e.status || 'approved') === 'approved')
+                && (e.title.toLowerCase().includes(query) || e.subject.toLowerCase().includes(query) || e.uploader.toLowerCase().includes(query))
+            );
             
             const grid = document.getElementById('exam-grid-container');
             grid.innerHTML = filtered.map(e => `
@@ -12194,13 +12214,22 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
 
     function sfBuildDailyRanking() {
         const cloudUsers = Array.isArray(window.__sfCloudRankUsers) ? window.__sfCloudRankUsers : [];
+        const myUid = (typeof currentUser !== 'undefined' && currentUser && currentUser.uid)
+            ? String(currentUser.uid)
+            : '';
         const myEmailKey = (typeof currentUser !== 'undefined' && currentUser && currentUser.email)
             ? currentUser.email.toLowerCase().replace(/[^a-z0-9]/g, '_')
             : 'guest';
 
-        const realOthers = cloudUsers.filter(u => u && u.id !== myEmailKey).map(u => ({
+        const realOthers = cloudUsers.filter(u => {
+            if (!u) return false;
+            if (myUid && (u.id === myUid || u.uid === myUid)) return false;
+            if (u.id === myEmailKey) return false;
+            return true;
+        }).map(u => ({
             id: 'cloud_' + u.id,
-            docId: u.id,
+            docId: u.uid || u.id,
+            uid: u.uid || u.id,
             email: u.email || '',
             name: u.name || 'ผู้เรียน StudyFlow',
             streak: Number(u.streak || 1),
@@ -12220,7 +12249,8 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
             const mySec = sfGetMyTodaySeconds();
             list.push({
                 id: 'me',
-                docId: myEmailKey,
+                docId: myUid || myEmailKey,
+                uid: myUid,
                 email: currentUser.email || '',
                 name: myName + ' (คุณ)',
                 streak: myStreak,
@@ -12874,17 +12904,33 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
     function findUserByKey(key) {
         const k = String(key || '').trim().toLowerCase();
         if (!k) return null;
+        const kStrip = k.startsWith('@') ? k.slice(1) : k;
         const list = (typeof usersDB !== 'undefined' && Array.isArray(usersDB)) ? usersDB : [];
-        let found = list.find(u => u && (normEmail(u.email) === k || toDocId(u.email) === k));
-        if (!found && typeof currentUser !== 'undefined' && currentUser && (normEmail(currentUser.email) === k || toDocId(currentUser.email) === k)) {
+        let found = list.find(u => u && (
+            normEmail(u.email) === k
+            || toDocId(u.email) === k
+            || (u.uid && (String(u.uid).toLowerCase() === kStrip || ('@' + String(u.uid).toLowerCase()) === k))
+            || (u.docId && String(u.docId).toLowerCase() === kStrip)
+        ));
+        if (!found && typeof currentUser !== 'undefined' && currentUser && (
+            normEmail(currentUser.email) === k
+            || toDocId(currentUser.email) === k
+            || (currentUser.uid && (String(currentUser.uid).toLowerCase() === kStrip || ('@' + String(currentUser.uid).toLowerCase()) === k))
+        )) {
             found = currentUser;
         }
         if (!found && Array.isArray(window.__sfCloudRankUsers)) {
-            const rc = window.__sfCloudRankUsers.find(r => r && (normEmail(r.email) === k || String(r.id).toLowerCase() === k));
+            const rc = window.__sfCloudRankUsers.find(r => r && (
+                (r.uid && String(r.uid).toLowerCase() === kStrip)
+                || String(r.id || '').toLowerCase() === kStrip
+                || normEmail(r.email) === k
+            ));
             if (rc) {
+                const rcUid = String(rc.uid || rc.id || '');
                 found = {
+                    uid: rcUid,
                     name: rc.name || 'ผู้เรียน StudyFlow',
-                    email: rc.email || '',
+                    email: rc.email || (rcUid ? ('@' + rcUid.toLowerCase()) : ''),
                     docId: rc.id,
                     streak: rc.streak || 1,
                     focusTime: Math.floor((rc.seconds || 0) / 60),
@@ -12900,8 +12946,13 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
 
     function getCloudRankForUser(u) {
         if (!u || !Array.isArray(window.__sfCloudRankUsers)) return null;
+        const uUid = String(u.uid || (String(u.email || '').startsWith('@') ? String(u.email).slice(1) : '')).toLowerCase();
         const dk = u.email ? toDocId(u.email) : (u.docId || '');
-        return window.__sfCloudRankUsers.find(r => r && (r.id === dk || (u.email && normEmail(r.email) === normEmail(u.email)))) || null;
+        return window.__sfCloudRankUsers.find(r => r && (
+            (uUid && (String(r.uid || '').toLowerCase() === uUid || String(r.id || '').toLowerCase() === uUid))
+            || r.id === dk
+            || (u.email && r.email && normEmail(r.email) === normEmail(u.email))
+        )) || null;
     }
 
     function getFollowingSetForEmail(email) {
@@ -13152,8 +13203,8 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
     };
 
     function getMyFriendInviteUrl() {
-        const ek = (typeof currentUser !== 'undefined' && currentUser && currentUser.email)
-            ? toDocId(currentUser.email)
+        const ek = (typeof currentUser !== 'undefined' && currentUser)
+            ? (currentUser.uid || (currentUser.email ? toDocId(currentUser.email) : ''))
             : '';
         const base = (window.location.origin && window.location.origin !== 'null')
             ? (window.location.origin + window.location.pathname)
@@ -13818,7 +13869,10 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
 (function() {
     function normEm(e) { return String(e || '').trim().toLowerCase(); }
     function docId(e) { return normEm(e).replace(/[^a-z0-9]/g, '_'); }
-    function pairIdOf(a, b) { return [docId(a), docId(b)].sort().join('__'); }
+    function pairIdOf(a, b) {
+        const fn = typeof window.sfCanonicalPeerKey === 'function' ? window.sfCanonicalPeerKey : docId;
+        return [fn(a), fn(b)].sort().join('__');
+    }
 
     // =========================================================================
     // 1. DIRECT MESSAGE 1-ON-1 + ONE-TAP ROOM INVITE
@@ -14169,7 +14223,8 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
                 const base = (window.location.origin && window.location.origin !== 'null')
                     ? (window.location.origin + window.location.pathname)
                     : 'https://felix-jt.github.io/StudyFlow/';
-                const inviteUrl = `${base}?addFriend=${encodeURIComponent(docId(currentUser.email))}`;
+                const inviteKey = currentUser.uid || docId(currentUser.email);
+                const inviteUrl = `${base}?addFriend=${encodeURIComponent(inviteKey)}`;
                 const qr = window.qrcode(0, 'M');
                 qr.addData(inviteUrl);
                 qr.make();
@@ -14328,24 +14383,30 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
     // =========================================================================
     // 5. WEEKLY STUDY CHALLENGES WITH FRIENDS (REAL-TIME FIRESTORE)
     // =========================================================================
+    function peerKeyOf(e) {
+        return typeof window.sfCanonicalPeerKey === 'function' ? window.sfCanonicalPeerKey(e) : docId(e);
+    }
+
     function getLiveFocusMins(email) {
         const em = normEm(email);
-        if (typeof currentUser !== 'undefined' && currentUser && normEm(currentUser.email) === em) {
+        const strip = em.startsWith('@') ? em.slice(1) : em;
+        if (typeof currentUser !== 'undefined' && currentUser && (normEm(currentUser.email) === em || (currentUser.uid && String(currentUser.uid).toLowerCase() === strip))) {
             return Number(currentUser.focusTime || 0);
         }
         const u = (typeof usersDB !== 'undefined' && Array.isArray(usersDB))
-            ? usersDB.find(x => x && normEm(x.email) === em)
+            ? usersDB.find(x => x && (normEm(x.email) === em || (x.uid && String(x.uid).toLowerCase() === strip)))
             : null;
         return Number(u ? u.focusTime : 0);
     }
 
     function getDisplayName(email) {
         const em = normEm(email);
-        if (typeof currentUser !== 'undefined' && currentUser && normEm(currentUser.email) === em) return currentUser.name || em;
+        const strip = em.startsWith('@') ? em.slice(1) : em;
+        if (typeof currentUser !== 'undefined' && currentUser && (normEm(currentUser.email) === em || (currentUser.uid && String(currentUser.uid).toLowerCase() === strip))) return currentUser.name || em;
         const u = (typeof usersDB !== 'undefined' && Array.isArray(usersDB))
-            ? usersDB.find(x => x && normEm(x.email) === em)
+            ? usersDB.find(x => x && (normEm(x.email) === em || (x.uid && String(x.uid).toLowerCase() === strip)))
             : null;
-        return (u && u.name) ? u.name : em.split('@')[0];
+        return (u && u.name) ? u.name : (em.startsWith('@') ? ('ผู้เรียน ' + em.slice(1, 7)) : em.split('@')[0]);
     }
 
     window.sfCreateStudyChallenge = async function() {
@@ -14365,8 +14426,8 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
             targetMins: targetHours * 60,
             participants: [myEm, frEm],
             baselines: {
-                [docId(myEm)]: getLiveFocusMins(myEm),
-                [docId(frEm)]: getLiveFocusMins(frEm)
+                [peerKeyOf(myEm)]: getLiveFocusMins(myEm),
+                [peerKeyOf(frEm)]: getLiveFocusMins(frEm)
             },
             claimedBy: [],
             createdBy: myEm,
@@ -14429,8 +14490,11 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         }
         box.innerHTML = mine.map(c => {
             const otherEm = c.participants.find(em => em !== myEm) || myEm;
-            const myDelta = Math.max(0, getLiveFocusMins(myEm) - Number((c.baselines || {})[docId(myEm)] || 0));
-            const otherDelta = Math.max(0, getLiveFocusMins(otherEm) - Number((c.baselines || {})[docId(otherEm)] || 0));
+            const bMap = c.baselines || {};
+            const myBase = Number(bMap[peerKeyOf(myEm)] ?? bMap[docId(myEm)] ?? 0);
+            const otherBase = Number(bMap[peerKeyOf(otherEm)] ?? bMap[docId(otherEm)] ?? 0);
+            const myDelta = Math.max(0, getLiveFocusMins(myEm) - myBase);
+            const otherDelta = Math.max(0, getLiveFocusMins(otherEm) - otherBase);
             const target = Math.max(60, Number(c.targetMins || 600));
             const daysLeft = Math.max(0, Math.ceil((Number(c.endsAt || Date.now()) - Date.now()) / 86400000));
             const totalCoop = myDelta + otherDelta;
@@ -15169,7 +15233,10 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
 (function() {
     function normEm(e) { return String(e || '').trim().toLowerCase(); }
     function docId(e) { return normEm(e).replace(/[^a-z0-9]/g, '_'); }
-    function pairIdOf(a, b) { return [docId(a), docId(b)].sort().join('__'); }
+    function pairIdOf(a, b) {
+        const fn = typeof window.sfCanonicalPeerKey === 'function' ? window.sfCanonicalPeerKey : docId;
+        return [fn(a), fn(b)].sort().join('__');
+    }
 
     // Hydrate cached DM history immediately on load before Firestore responds
     if (!Array.isArray(window.__sfDMMessages)) {
@@ -15564,16 +15631,28 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
 (function() {
     function normEm(e) { return String(e || '').trim().toLowerCase(); }
     function docId(e) { return normEm(e).replace(/[^a-z0-9]/g, '_'); }
-    function pairIdOf(a, b) { return [docId(a), docId(b)].sort().join('__'); }
+    function pairIdOf(a, b) {
+        const fn = typeof window.sfCanonicalPeerKey === 'function' ? window.sfCanonicalPeerKey : docId;
+        return [fn(a), fn(b)].sort().join('__');
+    }
 
     function findUser(emailOrKey) {
         const k = normEm(emailOrKey);
+        const kStrip = k.startsWith('@') ? k.slice(1) : k;
         const list = (typeof usersDB !== 'undefined' && Array.isArray(usersDB)) ? usersDB : [];
-        let u = list.find(x => x && (normEm(x.email) === k || docId(x.email) === k));
-        if (!u && typeof currentUser !== 'undefined' && currentUser && (normEm(currentUser.email) === k || docId(currentUser.email) === k)) {
+        let u = list.find(x => x && (
+            normEm(x.email) === k
+            || docId(x.email) === k
+            || (x.uid && (String(x.uid).toLowerCase() === kStrip || ('@' + String(x.uid).toLowerCase()) === k))
+        ));
+        if (!u && typeof currentUser !== 'undefined' && currentUser && (
+            normEm(currentUser.email) === k
+            || docId(currentUser.email) === k
+            || (currentUser.uid && (String(currentUser.uid).toLowerCase() === kStrip || ('@' + String(currentUser.uid).toLowerCase()) === k))
+        )) {
             u = currentUser;
         }
-        return u || (k ? { name: k.split('@')[0], email: k } : null);
+        return u || (k ? { name: k.startsWith('@') ? ('ผู้เรียน ' + k.slice(1, 7)) : k.split('@')[0], email: k } : null);
     }
 
     function getFollowingEmails(email) {
@@ -16359,49 +16438,288 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
     let auth = null;
     let connected = false;
     let syncTimer = null;
+    let rankingHeartbeatTimer = null;
+    let authListenerBound = false;
     let cloudHydratedForEmail = '';
-    let activeListenerEmail = '';
+    let activePublicUid = '';
+    let activePrivateUid = '';
+    let publicUnsubs = [];
     let privateUnsubs = [];
     let lastUsersDirFetchAt = 0;
+
+    // Exact-case Firebase Auth UID registry mapped from lowercase keys/emails/handles
+    const uidByKeyMap = new Map();
+    let rawDMDocs = [];
+    let rawFriendshipDocs = [];
+    let rawNudgeDocs = [];
+    let rawChallengeDocs = [];
+
+    function getAuthUid() {
+        if (auth && auth.currentUser && auth.currentUser.uid) return auth.currentUser.uid;
+        if (typeof currentUser !== 'undefined' && currentUser && currentUser.uid) return currentUser.uid;
+        return '';
+    }
+
+    function registerUidMapping(uid, email, handle, userDocId) {
+        const exactUid = String(uid || '').trim();
+        if (!exactUid) return;
+        const lowUid = exactUid.toLowerCase();
+        uidByKeyMap.set(exactUid, exactUid);
+        uidByKeyMap.set(lowUid, exactUid);
+        uidByKeyMap.set('@' + lowUid, exactUid);
+        uidByKeyMap.set('uid:' + lowUid, exactUid);
+        uidByKeyMap.set(lowUid.replace(/[^a-z0-9]/g, '_'), exactUid);
+        if (email) {
+            const em = String(email).trim().toLowerCase();
+            if (em) {
+                uidByKeyMap.set(em, exactUid);
+                const ek = emailToDocId(em);
+                if (ek) uidByKeyMap.set(ek, exactUid);
+            }
+        }
+        if (handle) {
+            const hd = String(handle).trim().toLowerCase();
+            if (hd) uidByKeyMap.set(hd, exactUid);
+        }
+        if (userDocId) {
+            uidByKeyMap.set(String(userDocId).trim().toLowerCase(), exactUid);
+        }
+    }
+
+    function resolveUid(anyKey) {
+        const raw = String(anyKey || '').trim();
+        if (!raw) return '';
+        const low = raw.toLowerCase();
+        const myUid = getAuthUid();
+        if (myUid && typeof currentUser !== 'undefined' && currentUser) {
+            const myEm = String(currentUser.email || '').trim().toLowerCase();
+            if (raw === myUid || low === myUid.toLowerCase() || low === '@' + myUid.toLowerCase() || (myEm && (low === myEm || low === emailToDocId(myEm)))) {
+                return myUid;
+            }
+        }
+        if (uidByKeyMap.has(raw)) return uidByKeyMap.get(raw);
+        if (uidByKeyMap.has(low)) return uidByKeyMap.get(low);
+        if (low.startsWith('@') && uidByKeyMap.has(low.slice(1))) return uidByKeyMap.get(low.slice(1));
+        if (typeof usersDB !== 'undefined' && Array.isArray(usersDB)) {
+            const found = usersDB.find(u => {
+                if (!u || !u.uid) return false;
+                const uLow = String(u.uid).toLowerCase();
+                const uEm = String(u.email || '').trim().toLowerCase();
+                return u.uid === raw || uLow === low || ('@' + uLow) === low || uEm === low || emailToDocId(uEm) === low;
+            });
+            if (found && found.uid) {
+                registerUidMapping(found.uid, found.email, found.handle, found.userDocId);
+                return found.uid;
+            }
+        }
+        if (Array.isArray(window.__sfCloudRankUsers)) {
+            const r = window.__sfCloudRankUsers.find(x => x && (x.uid === raw || String(x.uid || x.id || '').toLowerCase() === low));
+            if (r && (r.uid || r.id)) {
+                const rUid = String(r.uid || r.id);
+                registerUidMapping(rUid, '', '', rUid);
+                return rUid;
+            }
+        }
+        if (!/[@\s]/.test(raw) && raw.length >= 20 && raw.length <= 128) return raw;
+        return '';
+    }
+
+    function keyForUid(uid) {
+        const cleanUid = String(uid || '').trim();
+        if (!cleanUid) return '';
+        const myUid = getAuthUid();
+        if (myUid && cleanUid.toLowerCase() === myUid.toLowerCase() && typeof currentUser !== 'undefined' && currentUser && currentUser.email) {
+            return String(currentUser.email).trim().toLowerCase();
+        }
+        if (typeof usersDB !== 'undefined' && Array.isArray(usersDB)) {
+            const u = usersDB.find(x => x && x.uid && String(x.uid).toLowerCase() === cleanUid.toLowerCase());
+            if (u && u.email) return String(u.email).trim().toLowerCase();
+        }
+        return '@' + cleanUid.toLowerCase();
+    }
+
+    window.sfCanonicalPeerKey = function(keyOrEmail) {
+        const uid = resolveUid(keyOrEmail);
+        if (uid) return uid.toLowerCase();
+        const raw = String(keyOrEmail || '').trim().toLowerCase();
+        if (raw.startsWith('@')) return raw.slice(1);
+        return emailToDocId(raw) || '';
+    };
+
+    function findUserDocId(emailOrKey) {
+        const low = String(emailOrKey || '').trim().toLowerCase();
+        if (typeof usersDB !== 'undefined' && Array.isArray(usersDB)) {
+            const matches = usersDB.filter(x => x && (String(x.email || '').trim().toLowerCase() === low || (x.uid && String(x.uid).toLowerCase() === low)));
+            if (matches.length > 0) {
+                matches.sort((a, b) => Number(a.joinedAt || 0) - Number(b.joinedAt || 0));
+                const u = matches[0];
+                if (u && u.userDocId) return u.userDocId;
+                if (u && u.uid) return u.uid;
+            }
+        }
+        const resolved = resolveUid(emailOrKey);
+        if (resolved) return resolved;
+        return emailToDocId(low) || '';
+    }
 
     function detachPrivateUserListeners() {
         privateUnsubs.forEach(fn => { try { if (typeof fn === 'function') fn(); } catch {} });
         privateUnsubs = [];
-        activeListenerEmail = '';
+        activePrivateUid = '';
+    }
+
+    function detachPublicCloudListeners() {
+        publicUnsubs.forEach(fn => { try { if (typeof fn === 'function') fn(); } catch {} });
+        publicUnsubs = [];
+        activePublicUid = '';
+        if (rankingHeartbeatTimer) {
+            clearInterval(rankingHeartbeatTimer);
+            rankingHeartbeatTimer = null;
+        }
+    }
+
+    function detachAllCloudListeners() {
+        detachPrivateUserListeners();
+        detachPublicCloudListeners();
+    }
+
+    function rehydrateSocialCaches() {
+        const myUid = getAuthUid();
+        const myEm = (typeof currentUser !== 'undefined' && currentUser && currentUser.email)
+            ? String(currentUser.email).trim().toLowerCase()
+            : '';
+
+        if (rawFriendshipDocs.length > 0) {
+            window.__sfFriendships = rawFriendshipDocs.map(d => {
+                const uids = Array.isArray(d.userUids) ? d.userUids : [];
+                return {
+                    ...d,
+                    users: uids.length ? uids.map(keyForUid) : (Array.isArray(d.users) ? d.users : [])
+                };
+            });
+        }
+        if (rawDMDocs.length > 0) {
+            const arr = rawDMDocs.map(d => ({
+                ...d,
+                senderEmail: d.senderUid ? keyForUid(d.senderUid) : (d.senderEmail || ''),
+                toEmail: d.toUid ? keyForUid(d.toUid) : (d.toEmail || '')
+            })).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+            window.__sfDMMessages = arr;
+            window.__sfSuppressSyncHook = true;
+            try { localStorage.setItem('sf_dm_cache_v1', JSON.stringify(arr.slice(-250))); } catch {}
+            window.__sfSuppressSyncHook = false;
+        }
+        if (rawNudgeDocs.length > 0) {
+            window.__sfCloudNudges = rawNudgeDocs.map(d => {
+                const isForMe = (myUid && d.toUid === myUid) || (isCurrentUserAdmin() && d.toUid === 'ADMIN_INBOX');
+                return {
+                    ...d,
+                    toEmail: isForMe ? myEm : (d.toUid ? keyForUid(d.toUid) : (d.toEmail || '')),
+                    fromEmail: d.fromUid ? keyForUid(d.fromUid) : (d.fromEmail || '')
+                };
+            });
+        }
+        if (rawChallengeDocs.length > 0) {
+            window.__sfChallenges = rawChallengeDocs.map(d => ({
+                ...d,
+                participants: Array.isArray(d.participantUids) ? d.participantUids.map(keyForUid) : (Array.isArray(d.participants) ? d.participants : []),
+                claimedBy: Array.isArray(d.claimedByUids) ? d.claimedByUids.map(keyForUid) : (Array.isArray(d.claimedBy) ? d.claimedBy : [])
+            })).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+        }
     }
 
     function mergeCloudUsersIntoLocal(cloudDocs) {
         if (!Array.isArray(cloudDocs)) return;
-        const map = new Map();
-        // Keep only non-demo existing local users as fallback
+        const myUid = getAuthUid();
+        const myEm = (typeof currentUser !== 'undefined' && currentUser && currentUser.email)
+            ? String(currentUser.email).trim().toLowerCase()
+            : '';
+
+        // Index existing local users by uid (primary) and email (fallback)
+        const byIdentity = new Map();
+        const emailToIdentity = new Map();
+        function identityOf(u) {
+            if (u && u.uid) return 'uid:' + String(u.uid);
+            const em = String(u?.email || '').trim().toLowerCase();
+            return em ? ('em:' + em) : '';
+        }
+
         if (typeof usersDB !== 'undefined' && Array.isArray(usersDB)) {
             usersDB.forEach(u => {
-                if (!u || !u.email) return;
-                const em = String(u.email).trim().toLowerCase();
+                if (!u) return;
+                const em = String(u.email || '').trim().toLowerCase();
                 if (em.endsWith('@studyflow.local')) return;
-                const soleAdm = isSoleAdminEmail(em);
+                if (u.uid && (!emailToIdentity.has(em) || em.startsWith('@'))) {
+                    registerUidMapping(u.uid, em, u.handle, u.userDocId);
+                } else if (u.uid) {
+                    registerUidMapping(u.uid, '', u.handle, u.userDocId);
+                }
+                const idKey = identityOf(u);
+                if (!idKey) return;
+                const soleAdm = Boolean(em && isSoleAdminEmail(em) && (!u.uid || !myUid || !isCurrentUserAdmin() || u.uid === myUid));
                 u.isAdmin = soleAdm;
                 u.role = soleAdm ? 'admin' : 'student';
-                map.set(em, u);
+                byIdentity.set(idKey, u);
+                if (em && !emailToIdentity.has(em)) emailToIdentity.set(em, idKey);
             });
         }
+
         cloudDocs.forEach(d => {
-            if (!d || !d.email) return;
-            const em = String(d.email).trim().toLowerCase();
-            if (em.endsWith('@studyflow.local')) return;
-            const isSoleAdmin = isSoleAdminEmail(em);
-            const prev = map.get(em) || {};
+            if (!d) return;
+            const docUid = String(d.uid || (d._fromProfiles ? d.id : '') || '').trim();
+            const rawEmail = String(d.email || '').trim().toLowerCase();
+            if (rawEmail.endsWith('@studyflow.local')) return;
+
+            const isMe = Boolean((myUid && docUid && docUid === myUid) || (!docUid && myEm && rawEmail === myEm));
+            const effectiveEmail = isMe
+                ? (myEm || rawEmail)
+                : (rawEmail || (docUid ? ('@' + docUid.toLowerCase()) : ''));
+            if (!effectiveEmail && !docUid) return;
+
+            // Defense against spoofed admin email from non-admin UID docs
+            if (!isMe && rawEmail && isSoleAdminEmail(rawEmail) && isCurrentUserAdmin() && docUid && myUid && docUid !== myUid) {
+                return;
+            }
+
+            const idKey = docUid ? ('uid:' + docUid) : ('em:' + effectiveEmail);
+            const existingEmId = effectiveEmail ? emailToIdentity.get(effectiveEmail) : '';
+            const canAbsorbEmailOnly = existingEmId && existingEmId.startsWith('em:') && existingEmId !== idKey;
+            const prev = byIdentity.get(idKey) || (canAbsorbEmailOnly ? byIdentity.get(existingEmId) : null) || {};
+            if (canAbsorbEmailOnly) byIdentity.delete(existingEmId);
+
+            // Prevent cross-student email collision from overwriting an older established UID owner
+            let finalEmail = (prev.email && !String(prev.email).startsWith('@') && effectiveEmail.startsWith('@'))
+                ? String(prev.email).trim().toLowerCase()
+                : effectiveEmail;
+            if (!isMe && docUid && finalEmail && !finalEmail.startsWith('@') && existingEmId && existingEmId.startsWith('uid:') && existingEmId !== idKey) {
+                const ownerEntry = byIdentity.get(existingEmId);
+                const incomingJoined = Number(d.joinedAt || prev.joinedAt || Date.now());
+                const ownerJoined = Number(ownerEntry?.joinedAt || 0);
+                if (ownerJoined > 0 && ownerJoined <= incomingJoined) {
+                    finalEmail = '@' + docUid.toLowerCase();
+                }
+            }
+
+            const isSoleAdmin = Boolean(finalEmail && !finalEmail.startsWith('@') && isSoleAdminEmail(finalEmail));
+            const mappedFollowing = (typeof d.followingCsv === 'string')
+                ? (d.followingCsv ? d.followingCsv.split(',').filter(Boolean).map(keyForUid) : [])
+                : (Array.isArray(d.following)
+                    ? d.following
+                    : (Array.isArray(d.followingUids) ? d.followingUids.map(keyForUid) : (Array.isArray(prev.following) ? prev.following : [])));
+
             const merged = {
                 ...prev,
-                name: d.name || prev.name || em.split('@')[0] || 'นักเรียน',
-                email: em,
+                uid: docUid || prev.uid || '',
+                userDocId: (!d._fromProfiles && d.id) ? d.id : (prev.userDocId || docUid || ''),
+                name: d.name || prev.name || (finalEmail && !finalEmail.startsWith('@') ? finalEmail.split('@')[0] : 'นักเรียน'),
+                email: finalEmail,
                 password: prev.password || '',
                 isAdmin: isSoleAdmin,
                 role: isSoleAdmin ? 'admin' : 'student',
-                banned: isSoleAdmin ? false : Boolean(d.banned),
+                banned: isSoleAdmin ? false : Boolean(d.banned ?? prev.banned ?? false),
                 xp: Number(d.xp ?? prev.xp ?? 0),
                 coins: Number(d.coins ?? prev.coins ?? 0),
-                adminCoinGift: d.adminCoinGift || prev.adminCoinGift || null,
+                adminCoinGift: (d.adminCoinGift !== undefined) ? d.adminCoinGift : (prev.adminCoinGift || null),
                 streak: Number(d.streak ?? prev.streak ?? 1),
                 balance: Number(d.balance ?? prev.balance ?? 0),
                 focusTime: Number(d.focusTime ?? prev.focusTime ?? 0),
@@ -16412,27 +16730,41 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
                 bio: d.bio || prev.bio || '',
                 handle: d.handle || prev.handle || '',
                 dekLabel: d.dekLabel || prev.dekLabel || '',
-                following: Array.isArray(d.following) ? d.following : (Array.isArray(prev.following) ? prev.following : []),
+                following: mappedFollowing,
                 joinedAt: Number(d.joinedAt || prev.joinedAt || Date.now()),
-                lastSeen: Number(d.lastSeen || d.updatedAt || Date.now())
+                lastSeen: Number(d.lastSeen || d.updatedAt || prev.lastSeen || Date.now())
             };
             delete merged.data;
-            map.set(em, merged);
+            delete merged._fromProfiles;
+            if (merged.uid) {
+                const safeMapEmail = (!emailToIdentity.has(merged.email) || emailToIdentity.get(merged.email) === idKey) ? merged.email : '';
+                registerUidMapping(merged.uid, safeMapEmail, merged.handle, merged.userDocId);
+            }
+            byIdentity.set(idKey, merged);
+            if (merged.email && (!emailToIdentity.has(merged.email) || canAbsorbEmailOnly)) {
+                emailToIdentity.set(merged.email, idKey);
+            }
         });
-        const nextList = Array.from(map.values()).sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+
+        const nextList = Array.from(byIdentity.values()).sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
         if (typeof usersDB !== 'undefined' && Array.isArray(usersDB)) {
             usersDB.length = 0;
             nextList.forEach(u => usersDB.push(u));
             try { rawSet('studyflow_users', JSON.stringify(usersDB)); } catch {}
         }
+
+        rehydrateSocialCaches();
+
         // Check if current logged-in user received admin coin gift or got banned
         if (typeof currentUser !== 'undefined' && currentUser && currentUser.email) {
-            const me = map.get(String(currentUser.email).toLowerCase());
+            const meKey = myUid ? ('uid:' + myUid) : ('em:' + myEm);
+            const me = byIdentity.get(meKey) || (myEm && emailToIdentity.has(myEm) ? byIdentity.get(emailToIdentity.get(myEm)) : null);
             if (me) {
+                if (myUid) currentUser.uid = myUid;
                 currentUser.isAdmin = me.isAdmin;
                 currentUser.role = me.role;
                 if (me.adminCoinGift && me.adminCoinGift.id) {
-                    const giftKey = 'sf_last_coin_gift_' + emailToDocId(me.email);
+                    const giftKey = 'sf_last_coin_gift_' + (myUid || emailToDocId(me.email));
                     const lastSeenGift = rawGet(giftKey);
                     if (String(lastSeenGift) !== String(me.adminCoinGift.id)) {
                         rawSet(giftKey, String(me.adminCoinGift.id));
@@ -16472,7 +16804,7 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
                 }
                 if (me.banned && !isSoleAdminEmail(me.email)) {
                     if (typeof showToast === 'function') showToast('บัญชีของคุณถูกระงับการใช้งานโดยผู้ดูแลระบบ', 'error');
-                    detachPrivateUserListeners();
+                    detachAllCloudListeners();
                     window.__sfDMMessages = [];
                     try { if (auth) auth.signOut(); } catch {}
                     try { localStorage.removeItem('studyflow_logged_in'); } catch {}
@@ -16483,88 +16815,247 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         }
         if (typeof renderAdminDashboard === 'function') renderAdminDashboard();
         if (typeof sfRenderFriendsModal === 'function') sfRenderFriendsModal();
+        if (typeof sfRenderChallengesPanel === 'function') sfRenderChallengesPanel();
+        if (typeof sfRenderFullChatSidebar === 'function') sfRenderFullChatSidebar();
         if (typeof sfCheckPendingAddFriend === 'function') sfCheckPendingAddFriend();
     }
 
     async function refreshUsersDirectory(force) {
-        if (!db) return;
+        const myUid = getAuthUid();
+        if (!db || !myUid) return;
         const now = Date.now();
         if (!force && now - lastUsersDirFetchAt < 30000) return;
         lastUsersDirFetchAt = now;
         try {
-            const snap = await db.collection('sf_users').limit(300).get();
+            const pSnap = await db.collection('sf_profiles').limit(300).get();
             connected = true;
             setCloudStatus('ok', 'ออนไลน์ · Firebase');
             const docs = [];
-            snap.forEach(doc => {
-                const raw = doc.data() || {};
-                const { data, ...publicProfile } = raw;
-                docs.push({ id: doc.id, ...publicProfile });
+            pSnap.forEach(doc => {
+                docs.push({ id: doc.id, _fromProfiles: true, ...(doc.data() || {}) });
             });
+            if (isCurrentUserAdmin()) {
+                try {
+                    const uSnap = await db.collection('sf_users').limit(500).get();
+                    uSnap.forEach(doc => {
+                        const raw = doc.data() || {};
+                        const { data, ...adminProfile } = raw;
+                        docs.push({ id: doc.id, ...adminProfile });
+                    });
+                } catch {}
+            }
             mergeCloudUsersIntoLocal(docs);
         } catch {}
     }
 
-    function attachPrivateUserListeners(myEmail) {
-        if (!db || !myEmail) return;
-        const myEm = String(myEmail).trim().toLowerCase();
-        if (activeListenerEmail === myEm && privateUnsubs.length > 0) return;
-        detachPrivateUserListeners();
-        activeListenerEmail = myEm;
-        const myId = emailToDocId(myEm);
+    function attachPublicCloudListeners(myUid) {
+        if (!db || !myUid) return;
+        if (activePublicUid === myUid && publicUnsubs.length > 0) return;
+        detachPublicCloudListeners();
+        activePublicUid = myUid;
 
-        // 1) Real-time listener ONLY on current user's own profile doc (instant coin gifts, ban check, cross-device sync)
-        if (myId) {
-            const unsubMe = db.collection('sf_users').doc(myId).onSnapshot(doc => {
+        // 1. Live Daily Ranking Listener (PII-free UID leaderboard)
+        const tKey = todayKey();
+        publicUnsubs.push(
+            db.collection('sf_daily_rankings').doc(tKey).collection('entries')
+                .orderBy('seconds', 'desc')
+                .limit(100)
+                .onSnapshot(snap => {
+                    connected = true;
+                    setCloudStatus('ok', 'ออนไลน์ · Firebase');
+                    const arr = [];
+                    snap.forEach(doc => {
+                        const d = doc.data() || {};
+                        if (d.uid || doc.id) registerUidMapping(d.uid || doc.id, '', '', d.uid || doc.id);
+                        arr.push({ id: doc.id, ...d });
+                    });
+                    window.__sfCloudRankUsers = arr;
+                    if (typeof sfRenderDailyRanking === 'function') sfRenderDailyRanking();
+                }, () => {})
+        );
+
+        // 2. Initial PII-free User Directory Fetch
+        refreshUsersDirectory(true);
+
+        // 3. Live System Announcement Banner & Dev Support Config Listeners
+        publicUnsubs.push(
+            db.collection('sf_system').doc('announcement').onSnapshot(doc => {
+                connected = true;
+                const d = doc.exists ? doc.data() : {};
+                applyCloudAnnouncement(d && d.text ? d.text : '');
+            }, () => {})
+        );
+
+        publicUnsubs.push(
+            db.collection('sf_system').doc('dev_support').onSnapshot(doc => {
+                connected = true;
+                const d = doc.exists ? doc.data() : null;
+                if (d) {
+                    window.__sfDevSupport = d;
+                    try { localStorage.setItem('sf_dev_support_v1', JSON.stringify(d)); } catch {}
+                    if (typeof sfSyncAdminDevInputs === 'function') sfSyncAdminDevInputs();
+                    if (typeof sfRenderDevSupportModal === 'function') sfRenderDevSupportModal();
+                }
+            }, () => {})
+        );
+
+        // 4. Open Public-Lobby Study Rooms & Room Chat Listeners
+        publicUnsubs.push(
+            db.collection('sf_rooms').orderBy('createdAt', 'desc').limit(50).onSnapshot(snap => {
+                connected = true;
+                const arr = [];
+                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
+                applyCloudRooms(arr);
+            }, () => {})
+        );
+
+        publicUnsubs.push(
+            db.collection('sf_room_messages').orderBy('createdAt', 'desc').limit(200).onSnapshot(snap => {
+                connected = true;
+                const arr = [];
+                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
+                arr.reverse();
+                applyCloudMessages(arr);
+            }, () => {})
+        );
+
+        // 5. Shared Exam Repository Listener (scoped to approved exams for students, all exams for admin)
+        const examsQuery = isCurrentUserAdmin()
+            ? db.collection('sf_exams').orderBy('createdAt', 'desc').limit(100)
+            : db.collection('sf_exams').where('status', '==', 'approved').limit(100);
+        publicUnsubs.push(
+            examsQuery.onSnapshot(snap => {
+                connected = true;
+                const arr = [];
+                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
+                arr.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+                applyCloudExams(arr);
+            }, () => {})
+        );
+
+        // 6. Admin Notification Bell Announcements Listener
+        publicUnsubs.push(
+            db.collection('sf_announcements')
+                .orderBy('createdAt', 'desc')
+                .limit(20)
+                .onSnapshot(snap => {
+                    connected = true;
+                    setCloudStatus('ok', 'ออนไลน์ · Firebase');
+                    if (typeof currentUser === 'undefined' || !currentUser || !currentUser.email) return;
+                    try {
+                        const existing = JSON.parse(localStorage.getItem('sf_notifications_v1') || '[]');
+                        let changed = false;
+                        snap.forEach(doc => {
+                            const d = doc.data();
+                            const cid = 'fb_' + doc.id;
+                            if (!existing.some(n => n.id === cid)) {
+                                existing.unshift({
+                                    id: cid,
+                                    category: d.category || 'news',
+                                    title: d.title || 'ประกาศจากแอดมิน',
+                                    body: d.body || '',
+                                    time: d.timeLabel || 'ประกาศออนไลน์',
+                                    read: false,
+                                    tab: d.tab || ''
+                                });
+                                changed = true;
+                            }
+                        });
+                        if (changed) {
+                            window.__sfSuppressSyncHook = true;
+                            try { localStorage.setItem('sf_notifications_v1', JSON.stringify(existing.slice(0, 40))); } finally { window.__sfSuppressSyncHook = false; }
+                            if (typeof sfRenderNotifBadge === 'function') sfRenderNotifBadge();
+                            const modal = document.getElementById('sf-notif-modal');
+                            if (modal && !modal.classList.contains('hidden') && typeof sfRenderNotifList === 'function') {
+                                sfRenderNotifList();
+                            }
+                        }
+                    } catch {}
+                }, () => {})
+        );
+
+        rankingHeartbeatTimer = setInterval(() => {
+            pushMyRankingHeartbeat();
+        }, 25000);
+    }
+
+    function attachPrivateUserListeners(myUid, myEmail) {
+        if (!db || !myUid || !myEmail) return;
+        const myEm = String(myEmail).trim().toLowerCase();
+        if (activePrivateUid === myUid && privateUnsubs.length > 0) return;
+        detachPrivateUserListeners();
+        activePrivateUid = myUid;
+        registerUidMapping(myUid, myEm, '', myUid);
+
+        // 1) Real-time listener strictly on current user's own private sf_users/{myUid} document
+        privateUnsubs.push(
+            db.collection('sf_users').doc(myUid).onSnapshot(doc => {
                 connected = true;
                 setCloudStatus('ok', 'ออนไลน์ · Firebase');
                 if (!doc.exists) return;
                 const d = doc.data() || {};
-                const { data, ...publicProfile } = d;
-                mergeCloudUsersIntoLocal([{ id: doc.id, ...publicProfile }]);
-                const ek = emailToDocId(myEm);
+                const { data, ...ownProfile } = d;
+                mergeCloudUsersIntoLocal([{ id: doc.id, ...ownProfile }]);
+                const ek = emailToDocId(myEm) || myUid;
                 const pulledTs = Number(rawGet('__sf_cloud_pulled_ts_' + ek) || 0);
                 const localEditTs = Number(rawGet('__sf_local_edit_ts_' + ek) || 0);
                 const remoteDataTs = Number(d.dataUpdatedAt || 0);
                 if (data && remoteDataTs > Math.max(pulledTs, localEditTs) + 1500) {
                     applyCloudSnapshotPayload(myEm, d);
                 }
-            }, () => {});
-            privateUnsubs.push(unsubMe);
-        }
+            }, () => {})
+        );
 
-        // 2) Private 1-on-1 DM listeners scoped strictly to messages sent by or addressed to myEm (zero composite index required)
-        const sentDocs = new Map();
-        const recvDocs = new Map();
-        function rebuildMyDMs() {
-            const mergedMap = new Map();
-            sentDocs.forEach((v, k) => mergedMap.set(k, v));
-            recvDocs.forEach((v, k) => mergedMap.set(k, v));
-            const arr = Array.from(mergedMap.values()).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
-            window.__sfDMMessages = arr;
-            window.__sfSuppressSyncHook = true;
-            try { localStorage.setItem('sf_dm_cache_v1', JSON.stringify(arr.slice(-250))); } catch {}
-            window.__sfSuppressSyncHook = false;
-            if (typeof sfRenderDMChat === 'function') sfRenderDMChat();
-            if (typeof sfRenderDMInbox === 'function') sfRenderDMInbox();
-            if (typeof sfUpdateDMUnreadBadge === 'function') sfUpdateDMUnreadBadge();
-        }
+        // 2) Private 1-on-1 DM listener scoped via single-field array-contains on participantUids
+        privateUnsubs.push(
+            db.collection('sf_dm_messages').where('participantUids', 'array-contains', myUid).onSnapshot(snap => {
+                connected = true;
+                rawDMDocs = [];
+                snap.forEach(doc => rawDMDocs.push({ id: doc.id, ...doc.data() }));
+                rehydrateSocialCaches();
+                if (typeof sfRenderDMChat === 'function') sfRenderDMChat();
+                if (typeof sfRenderDMInbox === 'function') sfRenderDMInbox();
+                if (typeof sfUpdateDMUnreadBadge === 'function') sfUpdateDMUnreadBadge();
+            }, () => {})
+        );
 
-        const unsubSent = db.collection('sf_dm_messages').where('senderEmail', '==', myEm).onSnapshot(snap => {
-            connected = true;
-            sentDocs.clear();
-            snap.forEach(doc => sentDocs.set(doc.id, { id: doc.id, ...doc.data() }));
-            rebuildMyDMs();
-        }, () => {});
+        // 3) Private Friendships listener scoped via array-contains on userUids
+        privateUnsubs.push(
+            db.collection('sf_friendships').where('userUids', 'array-contains', myUid).onSnapshot(snap => {
+                connected = true;
+                rawFriendshipDocs = [];
+                snap.forEach(doc => rawFriendshipDocs.push({ id: doc.id, ...doc.data() }));
+                rehydrateSocialCaches();
+                if (typeof sfRenderFriendsModal === 'function') sfRenderFriendsModal();
+                if (typeof sfRefreshOpenPublicProfile === 'function') sfRefreshOpenPublicProfile();
+                if (typeof sfRenderChallengesPanel === 'function') sfRenderChallengesPanel();
+            }, () => {})
+        );
 
-        const unsubRecv = db.collection('sf_dm_messages').where('toEmail', '==', myEm).onSnapshot(snap => {
-            connected = true;
-            recvDocs.clear();
-            snap.forEach(doc => recvDocs.set(doc.id, { id: doc.id, ...doc.data() }));
-            rebuildMyDMs();
-        }, () => {});
+        // 4) Private Cheers & Study Nudges listener scoped to recipient (or all for sole admin)
+        const nudgesQuery = isCurrentUserAdmin()
+            ? db.collection('sf_nudges').orderBy('createdAt', 'desc').limit(60)
+            : db.collection('sf_nudges').where('toUid', '==', myUid);
+        privateUnsubs.push(
+            nudgesQuery.onSnapshot(snap => {
+                connected = true;
+                rawNudgeDocs = [];
+                snap.forEach(doc => rawNudgeDocs.push({ id: doc.id, ...doc.data() }));
+                rehydrateSocialCaches();
+                if (typeof sfProcessIncomingNudges === 'function') sfProcessIncomingNudges(window.__sfCloudNudges || []);
+            }, () => {})
+        );
 
-        privateUnsubs.push(unsubSent, unsubRecv);
+        // 5) Private 7-Day Study Challenges listener scoped via array-contains on participantUids
+        privateUnsubs.push(
+            db.collection('sf_challenges').where('participantUids', 'array-contains', myUid).onSnapshot(snap => {
+                connected = true;
+                rawChallengeDocs = [];
+                snap.forEach(doc => rawChallengeDocs.push({ id: doc.id, ...doc.data() }));
+                rehydrateSocialCaches();
+                if (typeof sfRenderChallengesPanel === 'function') sfRenderChallengesPanel();
+            }, () => {})
+        );
     }
 
     function applyCloudRooms(roomsArr) {
@@ -16575,7 +17066,6 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         if (typeof renderRoomsList === 'function') renderRoomsList();
         if (typeof renderAdminDashboard === 'function') renderAdminDashboard();
 
-        // Update active room view if user is currently inside a room
         if (typeof userState !== 'undefined' && userState && userState.activeRoom) {
             const active = globalData.rooms.find(r => r.id === userState.activeRoom);
             if (active) {
@@ -16618,6 +17108,36 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         if (typeof renderAdminDashboard === 'function') renderAdminDashboard();
     }
 
+    function bindFirebaseAuthLifecycle() {
+        if (!auth || authListenerBound) return;
+        authListenerBound = true;
+
+        auth.getRedirectResult().then(res => {
+            if (res && res.user) {
+                const user = sfUpsertLocalProfile(res.user);
+                if (typeof loginUserSession === 'function') loginUserSession(user);
+                attachPublicCloudListeners(res.user.uid);
+                syncSessionWithCloud();
+            }
+        }).catch(() => {});
+
+        auth.onAuthStateChanged(fbUser => {
+            if (fbUser && fbUser.uid && fbUser.email) {
+                const user = sfUpsertLocalProfile(fbUser);
+                if (typeof currentUser === 'undefined' || !currentUser || currentUser.email !== user.email) {
+                    if (typeof loginUserSession === 'function') loginUserSession(user);
+                } else {
+                    currentUser.uid = fbUser.uid;
+                }
+                attachPublicCloudListeners(fbUser.uid);
+                syncSessionWithCloud();
+            } else {
+                detachAllCloudListeners();
+                setCloudStatus('off', 'รอเข้าสู่ระบบ');
+            }
+        });
+    }
+
     function initFirebase() {
         if (typeof firebase === 'undefined' || !firebase.initializeApp) {
             setCloudStatus('off', 'ออฟไลน์ (เก็บในเครื่อง)');
@@ -16627,171 +17147,45 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
             app = firebase.apps && firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
             db = firebase.firestore();
             auth = firebase.auth ? firebase.auth() : null;
-
-            // 1. Live Daily Ranking Listener (Real Users Only)
-            const tKey = todayKey();
-            db.collection('sf_daily_rankings').doc(tKey).collection('entries')
-                .orderBy('seconds', 'desc')
-                .limit(100)
-                .onSnapshot(snap => {
-                    connected = true;
-                    setCloudStatus('ok', 'ออนไลน์ · Firebase');
-                    const arr = [];
-                    snap.forEach(doc => {
-                        arr.push({ id: doc.id, ...doc.data() });
-                    });
-                    window.__sfCloudRankUsers = arr;
-                    if (typeof sfRenderDailyRanking === 'function') sfRenderDailyRanking();
-                }, () => {
-                    setCloudStatus('err', 'รอเปิด Firestore');
-                });
-
-            // 2. Initial User Directory Fetch (throttled instead of full-collection live snapshot on every write)
-            refreshUsersDirectory(true);
-
-            // 3. Live System Announcement Banner Listener
-            db.collection('sf_system').doc('announcement').onSnapshot(doc => {
-                connected = true;
-                const d = doc.exists ? doc.data() : {};
-                applyCloudAnnouncement(d && d.text ? d.text : '');
-            }, () => {});
-
-            // 3b. Live Developer Contact & Donate Config Listener
-            db.collection('sf_system').doc('dev_support').onSnapshot(doc => {
-                connected = true;
-                const d = doc.exists ? doc.data() : null;
-                if (d) {
-                    window.__sfDevSupport = d;
-                    try { localStorage.setItem('sf_dev_support_v1', JSON.stringify(d)); } catch {}
-                    if (typeof sfSyncAdminDevInputs === 'function') sfSyncAdminDevInputs();
-                    if (typeof sfRenderDevSupportModal === 'function') sfRenderDevSupportModal();
-                }
-            }, () => {});
-
-            // 4. Live Study Rooms Listener (Cross-device Study Rooms)
-            db.collection('sf_rooms').orderBy('createdAt', 'desc').limit(50).onSnapshot(snap => {
-                connected = true;
-                const arr = [];
-                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
-                applyCloudRooms(arr);
-            }, () => {});
-
-            // 5. Live Study Room Chat Messages Listener (Cross-device Real-time Chat)
-            db.collection('sf_room_messages').orderBy('createdAt', 'desc').limit(200).onSnapshot(snap => {
-                connected = true;
-                const arr = [];
-                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
-                arr.reverse();
-                applyCloudMessages(arr);
-            }, () => {});
-
-            // 5b. Live Exam Repository Listener (Cross-device Shared Exams)
-            db.collection('sf_exams').orderBy('createdAt', 'desc').limit(100).onSnapshot(snap => {
-                connected = true;
-                const arr = [];
-                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
-                applyCloudExams(arr);
-            }, () => {});
-
-            // 5c. Live Friendships Listener (Real-time Friends across all devices)
-            db.collection('sf_friendships').onSnapshot(snap => {
-                connected = true;
-                const arr = [];
-                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
-                window.__sfFriendships = arr;
-                if (typeof sfRenderFriendsModal === 'function') sfRenderFriendsModal();
-                if (typeof sfRefreshOpenPublicProfile === 'function') sfRefreshOpenPublicProfile();
-            }, () => {});
-
-            // 5d. Live Study Nudges & Cheers Listener
-            db.collection('sf_nudges').orderBy('createdAt', 'desc').limit(60).onSnapshot(snap => {
-                connected = true;
-                const arr = [];
-                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
-                window.__sfCloudNudges = arr;
-                if (typeof sfProcessIncomingNudges === 'function') sfProcessIncomingNudges(arr);
-            }, () => {});
-
-            // 5e. Live Weekly Study Challenges Listener
-            db.collection('sf_challenges').orderBy('createdAt', 'desc').limit(50).onSnapshot(snap => {
-                connected = true;
-                const arr = [];
-                snap.forEach(doc => arr.push({ id: doc.id, ...doc.data() }));
-                window.__sfChallenges = arr;
-                if (typeof sfRenderChallengesPanel === 'function') sfRenderChallengesPanel();
-            }, () => {});
-
-            // 6. Live Notification Bell Announcements Listener
-            db.collection('sf_announcements')
-                .orderBy('createdAt', 'desc')
-                .limit(20)
-                .onSnapshot(snap => {
-                    connected = true;
-                    setCloudStatus('ok', 'ออนไลน์ · Firebase');
-                    if (typeof currentUser === 'undefined' || !currentUser || !currentUser.email) return;
-                    try {
-                        const existing = JSON.parse(localStorage.getItem('sf_notifications_v1') || '[]');
-                        let changed = false;
-                        snap.forEach(doc => {
-                            const d = doc.data();
-                            const cid = 'fb_' + doc.id;
-                            if (!existing.some(n => n.id === cid)) {
-                                existing.unshift({
-                                    id: cid,
-                                    category: d.category || 'news',
-                                    title: d.title || 'ประกาศจากแอดมิน',
-                                    body: d.body || '',
-                                    time: d.timeLabel || 'ประกาศออนไลน์',
-                                    read: false,
-                                    tab: d.tab || ''
-                                });
-                                changed = true;
-                            }
-                        });
-                        if (changed) {
-                            window.__sfSuppressSyncHook = true;
-                            try { localStorage.setItem('sf_notifications_v1', JSON.stringify(existing.slice(0, 40))); } finally { window.__sfSuppressSyncHook = false; }
-                            if (typeof sfRenderNotifBadge === 'function') sfRenderNotifBadge();
-                            const modal = document.getElementById('sf-notif-modal');
-                            if (modal && !modal.classList.contains('hidden') && typeof sfRenderNotifList === 'function') {
-                                sfRenderNotifList();
-                            }
-                        }
-                    } catch {}
-                }, () => {});
-
-            // 7. Serialized initial user sync (pull BEFORE push) & periodic ranking heartbeat
-            setTimeout(() => {
-                syncSessionWithCloud();
-            }, 800);
-
-            setInterval(() => {
-                pushMyRankingHeartbeat();
-            }, 25000);
-
+            bindFirebaseAuthLifecycle();
         } catch (e) {
             setCloudStatus('off', 'ออฟไลน์ (เก็บในเครื่อง)');
         }
     }
 
+    const VALID_EQUIPPED_IDS = new Set([
+        'acc_glasses', 'acc_ribbon', 'acc_star_pin', 'acc_headset',
+        'acc_crown', 'dec_lamp', 'dec_cactus', 'dec_matcha'
+    ]);
+
+    function sanitizeEquipped(arr) {
+        if (!Array.isArray(arr)) return [];
+        const out = [];
+        arr.forEach(item => {
+            if (typeof item === 'string' && VALID_EQUIPPED_IDS.has(item) && !out.includes(item)) {
+                out.push(item);
+            }
+        });
+        return out.slice(0, 8);
+    }
+
     function pushMyRankingHeartbeat() {
-        if (!db) return;
-        const ek = safeEmailKey();
-        if (!ek || typeof currentUser === 'undefined' || !currentUser) return;
+        const myUid = getAuthUid();
+        if (!db || !myUid || typeof currentUser === 'undefined' || !currentUser) return;
         let sec = (typeof window.sfGetMyTodaySeconds === 'function')
             ? window.sfGetMyTodaySeconds()
             : 0;
         let equipped = [];
         try {
             const nib = JSON.parse(localStorage.getItem('sf_nibby_companion_v3') || '{}');
-            if (Array.isArray(nib.equipped)) equipped = nib.equipped;
+            equipped = sanitizeEquipped(nib.equipped);
         } catch {}
 
-        db.collection('sf_daily_rankings').doc(todayKey()).collection('entries').doc(ek).set({
-            name: currentUser.name || 'ผู้เรียน StudyFlow',
-            email: currentUser.email || '',
-            seconds: sec,
-            streak: Number(currentUser.streak || 1),
+        db.collection('sf_daily_rankings').doc(todayKey()).collection('entries').doc(myUid).set({
+            uid: myUid,
+            name: (String(currentUser.name || 'ผู้เรียน StudyFlow').trim() || 'ผู้เรียน StudyFlow').slice(0, 60),
+            seconds: Math.min(86400, Math.max(0, Math.floor(Number(sec || 0)))),
+            streak: Math.min(100000, Math.max(0, Number(currentUser.streak || 1))),
             live: Boolean(typeof sfQfRunning !== 'undefined' && sfQfRunning),
             equipped: equipped,
             updatedAt: Date.now()
@@ -16807,12 +17201,12 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         let dekLabel = '';
         try {
             const nib = JSON.parse(localStorage.getItem('sf_nibby_companion_v3') || '{}');
-            if (Array.isArray(nib.equipped)) equipped = nib.equipped;
+            equipped = sanitizeEquipped(nib.equipped);
             coins = Math.max(0, Number(nib.coins || 0));
         } catch {}
         try {
             const facEl = document.getElementById('sf-dash-fac-name');
-            if (facEl && facEl.textContent.trim()) targetFaculty = facEl.textContent.trim();
+            if (facEl && facEl.textContent.trim()) targetFaculty = facEl.textContent.trim().slice(0, 160);
         } catch {}
         try {
             if (typeof currentUser !== 'undefined' && currentUser && currentUser.email) {
@@ -16825,38 +17219,83 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         return { equipped, coins, targetFaculty, bio, handle, dekLabel };
     }
 
+    function getMyFollowingUidsCsv(userObj, maxChars) {
+        const list = Array.isArray(userObj?.following) ? userObj.following : [];
+        const myUid = getAuthUid();
+        const set = new Set();
+        list.forEach(item => {
+            const u = resolveUid(item);
+            if (u && u !== myUid) set.add(u);
+        });
+        return Array.from(set).join(',').slice(0, maxChars || 20000);
+    }
+
+    function buildPublicProfilePayload(myUid, userObj, extras, now) {
+        return {
+            uid: myUid,
+            name: String(userObj.name || 'นักเรียน').trim().slice(0, 60) || 'นักเรียน',
+            handle: String(extras.handle || userObj.handle || '').slice(0, 60),
+            dekLabel: String(extras.dekLabel || userObj.dekLabel || '').slice(0, 60),
+            bio: String(extras.bio || userObj.bio || '').slice(0, 300),
+            targetFaculty: String(extras.targetFaculty || userObj.targetFaculty || '').slice(0, 160),
+            avatarUrl: String(userObj.avatarUrl || '').slice(0, 300000),
+            xp: Math.min(100000000, Math.max(0, Number(userObj.xp || 0))),
+            coins: Math.min(100000000, Math.max(0, Number(extras.coins || 0))),
+            focusTime: Math.min(100000000, Math.max(0, Number(userObj.focusTime || 0))),
+            streak: Math.min(100000, Math.max(0, Number(userObj.streak || 1))),
+            level: Math.min(100000, Math.max(1, Number(userObj.level || 1))),
+            equipped: extras.equipped,
+            followingCsv: getMyFollowingUidsCsv(userObj, 20000),
+            joinedAt: Math.max(0, Number(userObj.joinedAt || now)),
+            lastSeen: now,
+            updatedAt: now
+        };
+    }
+
     function syncUserProfileToCloud(userObj) {
-        if (!db || !userObj || !userObj.email) return;
+        const myUid = getAuthUid();
+        if (!db || !myUid || !userObj || !userObj.email) return;
         const em = String(userObj.email).trim().toLowerCase();
-        const ek = emailToDocId(em);
-        if (!ek) return;
         const isSoleAdmin = isSoleAdminEmail(em);
         const extras = sfGetMyExtras();
-        db.collection('sf_users').doc(ek).set({
-            name: userObj.name || em.split('@')[0] || 'นักเรียน',
+        const now = Date.now();
+        const joinedAt = Math.max(0, Number(userObj.joinedAt || now));
+        userObj.joinedAt = joinedAt;
+        userObj.uid = myUid;
+        registerUidMapping(myUid, em, extras.handle || userObj.handle, myUid);
+
+        db.collection('sf_users').doc(myUid).set({
+            uid: myUid,
+            name: String(userObj.name || em.split('@')[0] || 'นักเรียน').trim().slice(0, 60) || 'นักเรียน',
             email: em,
             isAdmin: isSoleAdmin,
             role: isSoleAdmin ? 'admin' : 'student',
-            banned: isSoleAdmin ? false : Boolean(userObj.banned),
-            xp: Number(userObj.xp || 0),
-            coins: extras.coins,
-            focusTime: Number(userObj.focusTime || 0),
-            streak: Number(userObj.streak || 1),
-            level: Number(userObj.level || 1),
-            avatarUrl: userObj.avatarUrl || '',
+            xp: Math.min(100000000, Math.max(0, Number(userObj.xp || 0))),
+            coins: Math.min(100000000, extras.coins),
+            focusTime: Math.min(100000000, Math.max(0, Number(userObj.focusTime || 0))),
+            streak: Math.min(100000, Math.max(0, Number(userObj.streak || 1))),
+            level: Math.min(100000, Math.max(1, Number(userObj.level || 1))),
+            avatarUrl: String(userObj.avatarUrl || '').slice(0, 300000),
             equipped: extras.equipped,
-            targetFaculty: extras.targetFaculty || userObj.targetFaculty || '',
-            bio: extras.bio || userObj.bio || '',
-            handle: extras.handle || userObj.handle || '',
-            dekLabel: extras.dekLabel || userObj.dekLabel || '',
-            joinedAt: Number(userObj.joinedAt || Date.now()),
-            lastSeen: Date.now(),
-            updatedAt: Date.now()
+            targetFaculty: String(extras.targetFaculty || userObj.targetFaculty || '').slice(0, 160),
+            bio: String(extras.bio || userObj.bio || '').slice(0, 300),
+            handle: String(extras.handle || userObj.handle || '').slice(0, 60),
+            dekLabel: String(extras.dekLabel || userObj.dekLabel || '').slice(0, 60),
+            followingCsv: getMyFollowingUidsCsv(userObj, 25000),
+            joinedAt: joinedAt,
+            lastSeen: now,
+            updatedAt: now
         }, { merge: true }).catch(() => {});
+
+        db.collection('sf_profiles').doc(myUid).set(
+            buildPublicProfilePayload(myUid, userObj, extras, now),
+            { merge: true }
+        ).catch(() => {});
     }
 
     function pushUserCloudSnapshot() {
-        if (!db) return;
+        const myUid = getAuthUid();
+        if (!db || !myUid) return;
         const ek = safeEmailKey();
         if (!ek || typeof currentUser === 'undefined' || !currentUser) return;
         const em = String(currentUser.email).trim().toLowerCase();
@@ -16864,42 +17303,66 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         const isSoleAdmin = isSoleAdminEmail(em);
         const extras = sfGetMyExtras();
         const now = Date.now();
+        const joinedAt = Math.max(0, Number(currentUser.joinedAt || now));
+        currentUser.joinedAt = joinedAt;
+        currentUser.uid = myUid;
+
         const payload = {
-            name: currentUser.name || em.split('@')[0] || 'นักเรียน',
+            uid: myUid,
+            name: String(currentUser.name || em.split('@')[0] || 'นักเรียน').trim().slice(0, 60) || 'นักเรียน',
             email: em,
             isAdmin: isSoleAdmin,
             role: isSoleAdmin ? 'admin' : 'student',
-            xp: Number(currentUser.xp || 0),
-            coins: extras.coins,
-            balance: Number(currentUser.balance || 0),
-            focusTime: Number(currentUser.focusTime || 0),
-            streak: Number(currentUser.streak || 1),
-            level: Number(currentUser.level || 1),
-            avatarUrl: currentUser.avatarUrl || '',
+            xp: Math.min(100000000, Math.max(0, Number(currentUser.xp || 0))),
+            coins: Math.min(100000000, extras.coins),
+            balance: Math.min(100000000, Math.max(-100000000, Number(currentUser.balance || 0))),
+            focusTime: Math.min(100000000, Math.max(0, Number(currentUser.focusTime || 0))),
+            streak: Math.min(100000, Math.max(0, Number(currentUser.streak || 1))),
+            level: Math.min(100000, Math.max(1, Number(currentUser.level || 1))),
+            avatarUrl: String(currentUser.avatarUrl || '').slice(0, 300000),
             equipped: extras.equipped,
-            targetFaculty: extras.targetFaculty || currentUser.targetFaculty || '',
-            bio: extras.bio || currentUser.bio || '',
-            handle: extras.handle || currentUser.handle || '',
-            dekLabel: extras.dekLabel || currentUser.dekLabel || '',
+            targetFaculty: String(extras.targetFaculty || currentUser.targetFaculty || '').slice(0, 160),
+            bio: String(extras.bio || currentUser.bio || '').slice(0, 300),
+            handle: String(extras.handle || currentUser.handle || '').slice(0, 60),
+            dekLabel: String(extras.dekLabel || currentUser.dekLabel || '').slice(0, 60),
+            followingCsv: getMyFollowingUidsCsv(currentUser, 25000),
+            joinedAt: joinedAt,
             lastSeen: now,
             updatedAt: now,
             dataUpdatedAt: now
         };
-        const userKey = 'studyflow_userdata_' + currentUser.email;
         const lowerUserKey = 'studyflow_userdata_' + em;
-        const profileKey = 'sf_profile_v1_' + currentUser.email;
         const lowerProfileKey = 'sf_profile_v1_' + em;
-        const keysToSync = Array.from(new Set([...SYNC_KEYS, userKey, lowerUserKey, profileKey, lowerProfileKey]));
+        const lowerFollowingKey = 'sf_following_v1_' + em;
+        const keyBounds = {
+            sf_nibby_companion_v3: 50000,
+            sf_study_logs_v3: 200000,
+            sf_spaced_rep_v3: 250000,
+            sf_mock_mistakes_v3: 200000,
+            sf_mock_history_v3: 150000,
+            sf_mock_attempts_v1: 200000,
+            sf_netsat_calc_v1: 50000,
+            sf_notifications_v1: 100000,
+            sf_daily_checkin_v1: 50000,
+            sf_daily_goal_mins_v1: 1000,
+            [lowerUserKey]: 350000,
+            [lowerProfileKey]: 50000,
+            [lowerFollowingKey]: 25000
+        };
         const dataMap = {};
-        keysToSync.forEach(k => {
+        Object.entries(keyBounds).forEach(([k, maxLen]) => {
             try {
                 const v = localStorage.getItem(k);
-                if (v !== null && v.length < 350000) dataMap[k] = v;
+                if (typeof v === 'string' && v.length <= maxLen) dataMap[k] = v;
             } catch {}
         });
         payload.data = dataMap;
         try { rawSet('__sf_cloud_pulled_ts_' + ek, String(now)); } catch {}
-        db.collection('sf_users').doc(ek).set(payload, { merge: true }).catch(() => {});
+        db.collection('sf_users').doc(myUid).set(payload, { merge: true }).catch(() => {});
+        db.collection('sf_profiles').doc(myUid).set(
+            buildPublicProfilePayload(myUid, currentUser, extras, now),
+            { merge: true }
+        ).catch(() => {});
     }
 
     function isSkeletonUserState(rawStr) {
@@ -16923,7 +17386,6 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         if (localVal === null || localVal === '') return true;
         if (localVal === cloudVal) return false;
         if (localEditTs > 0) return cloudTs > localEditTs;
-        // First sync on this device/browser (localEditTs === 0): protect existing real local data, overwrite fresh login skeletons
         if (k.startsWith('studyflow_userdata_')) {
             return isSkeletonUserState(localVal) && !isSkeletonUserState(cloudVal);
         }
@@ -16974,6 +17436,7 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
             }
 
             if (typeof currentUser !== 'undefined' && currentUser && String(currentUser.email).trim().toLowerCase() === em) {
+                if (typeof d.joinedAt === 'number' && d.joinedAt >= 0) currentUser.joinedAt = Number(d.joinedAt);
                 const takeRemoteStats = localEditTs > 0 ? (cloudTs > localEditTs) : true;
                 if (takeRemoteStats) {
                     const nextXp = localEditTs === 0 ? Math.max(Number(currentUser.xp || 0), Number(d.xp || 0)) : Number(d.xp ?? currentUser.xp ?? 0);
@@ -16989,8 +17452,11 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
                     }
                     if (typeof d.balance === 'number' && !currentUser.balance) currentUser.balance = d.balance;
                     if (d.avatarUrl && !currentUser.avatarUrl) currentUser.avatarUrl = d.avatarUrl;
-                    if (Array.isArray(d.following) && (!Array.isArray(currentUser.following) || currentUser.following.length === 0)) {
-                        currentUser.following = d.following;
+                    const remFollowing = (typeof d.followingCsv === 'string' && d.followingCsv)
+                        ? d.followingCsv.split(',').filter(Boolean).map(keyForUid)
+                        : (Array.isArray(d.following) ? d.following : []);
+                    if (remFollowing.length > 0 && (!Array.isArray(currentUser.following) || currentUser.following.length === 0)) {
+                        currentUser.following = remFollowing;
                     }
                 }
             }
@@ -17008,23 +17474,46 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
     }
 
     async function pullUserCloudSnapshot() {
-        if (!db) return false;
+        const myUid = getAuthUid();
+        if (!db || !myUid) return false;
         const ek = safeEmailKey();
         if (!ek || typeof currentUser === 'undefined' || !currentUser) return false;
         const em = String(currentUser.email).trim().toLowerCase();
         try {
-            const doc = await db.collection('sf_users').doc(ek).get();
-            if (!doc.exists) return false;
-            return applyCloudSnapshotPayload(em, doc.data());
+            const [userDoc, profDoc] = await Promise.all([
+                db.collection('sf_users').doc(myUid).get(),
+                db.collection('sf_profiles').doc(myUid).get().catch(() => null)
+            ]);
+            if (profDoc && profDoc.exists) {
+                const pd = profDoc.data() || {};
+                if (typeof pd.joinedAt === 'number' && pd.joinedAt >= 0) {
+                    currentUser.joinedAt = pd.joinedAt;
+                }
+            }
+            if (userDoc.exists) {
+                return applyCloudSnapshotPayload(em, userDoc.data());
+            }
+            // Seamless read-only migration from legacy emailKey document for verified accounts
+            if (auth && auth.currentUser && auth.currentUser.emailVerified && ek !== myUid) {
+                try {
+                    const legacyDoc = await db.collection('sf_users').doc(ek).get();
+                    if (legacyDoc.exists) {
+                        return applyCloudSnapshotPayload(em, legacyDoc.data());
+                    }
+                } catch {}
+            }
+            return false;
         } catch {
             return false;
         }
     }
 
     async function syncSessionWithCloud() {
-        if (!db || typeof currentUser === 'undefined' || !currentUser || !currentUser.email) return;
+        const myUid = getAuthUid();
+        if (!db || !myUid || typeof currentUser === 'undefined' || !currentUser || !currentUser.email) return;
         const em = String(currentUser.email).trim().toLowerCase();
-        attachPrivateUserListeners(em);
+        attachPublicCloudListeners(myUid);
+        attachPrivateUserListeners(myUid, em);
         await pullUserCloudSnapshot();
         if (typeof currentUser !== 'undefined' && currentUser && String(currentUser.email).trim().toLowerCase() === em) {
             cloudHydratedForEmail = em;
@@ -17045,7 +17534,7 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         if (ek) {
             try { rawSet('__sf_local_edit_ts_' + ek, String(Date.now())); } catch {}
         }
-        if (!db || cloudHydratedForEmail !== em) return;
+        if (!db || !getAuthUid() || cloudHydratedForEmail !== em) return;
         clearTimeout(syncTimer);
         syncTimer = setTimeout(() => {
             pushUserCloudSnapshot();
@@ -17062,53 +17551,67 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         updateUserFlags: (email, patch) => {
             if (!db || !email || !isCurrentUserAdmin()) return false;
             const em = String(email).trim().toLowerCase();
-            const ek = emailToDocId(em);
-            if (!ek) return false;
-            const safePatch = { ...patch };
-            delete safePatch.isAdmin;
-            delete safePatch.role;
-            if (isSoleAdminEmail(em)) safePatch.banned = false;
-            db.collection('sf_users').doc(ek).set({ ...safePatch, updatedAt: Date.now() }, { merge: true }).catch(() => {});
+            const targetDocId = findUserDocId(em);
+            if (!targetDocId) return false;
+            const nextBanned = isSoleAdminEmail(em) ? false : Boolean(patch && patch.banned);
+            db.collection('sf_users').doc(targetDocId).update({
+                banned: nextBanned,
+                updatedAt: Date.now()
+            }).catch(() => {});
             return true;
         },
         grantCoinsToUser: async (email, delta, reason) => {
             if (!db || !email || !isCurrentUserAdmin()) return false;
             const em = String(email).trim().toLowerCase();
-            const ek = emailToDocId(em);
-            if (!ek) return false;
-            const ref = db.collection('sf_users').doc(ek);
+            const targetDocId = findUserDocId(em);
+            if (!targetDocId) return false;
+            const ref = db.collection('sf_users').doc(targetDocId);
             const snap = await ref.get();
-            const prevCoins = snap.exists ? Number((snap.data() || {}).coins || 0) : 0;
+            if (!snap.exists) return false;
+            const prevCoins = Number((snap.data() || {}).coins || 0);
             const nextCoins = Math.max(0, prevCoins + Number(delta || 0));
             const giftId = Date.now().toString() + '_' + Math.random().toString(36).slice(2, 5);
-            await ref.set({
-                email: em,
+            await ref.update({
                 coins: nextCoins,
                 adminCoinGift: {
                     id: giftId,
                     amount: Number(delta || 0),
                     reason: String(reason || '').trim().slice(0, 100),
-                    byAdmin: currentUser.email,
+                    byAdmin: String(currentUser.email || 'lxcky1762@gmail.com').slice(0, 254),
                     at: Date.now()
                 },
                 updatedAt: Date.now()
-            }, { merge: true });
+            });
+            const tgUid = (snap.data() || {}).uid || (targetDocId !== emailToDocId(em) ? targetDocId : '');
+            if (tgUid) {
+                db.collection('sf_profiles').doc(tgUid).update({
+                    coins: nextCoins,
+                    updatedAt: Date.now()
+                }).catch(() => {});
+            }
             return { nextCoins, giftId };
         },
         saveDevSupportConfig: async (cfg) => {
             if (!db || !cfg || !isCurrentUserAdmin()) return false;
             await db.collection('sf_system').doc('dev_support').set({
-                ...cfg,
+                devName: String(cfg.devName || '').slice(0, 100),
+                devBio: String(cfg.devBio || '').slice(0, 500),
+                ig: String(cfg.ig || '').slice(0, 300),
+                tiktok: String(cfg.tiktok || '').slice(0, 300),
+                line: String(cfg.line || '').slice(0, 300),
+                email: String(cfg.email || '').slice(0, 254),
+                promptpay: String(cfg.promptpay || '').slice(0, 40),
+                accountName: String(cfg.accountName || '').slice(0, 120),
                 updatedAt: Date.now()
-            }, { merge: true });
+            });
             return true;
         },
         saveBannerAnnouncement: (msg) => {
             if (!db || !isCurrentUserAdmin()) return;
-            const clean = String(msg || '').trim();
+            const clean = String(msg || '').trim().slice(0, 1000);
             db.collection('sf_system').doc('announcement').set({
                 text: clean,
-                author: (typeof currentUser !== 'undefined' && currentUser) ? currentUser.name : 'Admin',
+                author: String((typeof currentUser !== 'undefined' && currentUser && currentUser.name) ? currentUser.name : 'Admin').slice(0, 80),
                 updatedAt: Date.now()
             }).catch(() => {});
             if (clean) {
@@ -17128,39 +17631,80 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
             const now = new Date();
             const timeLabel = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')} น.`;
             db.collection('sf_announcements').add({
-                title: title || 'ประกาศข่าว',
-                body: body || '',
-                category: category || 'news',
+                title: String(title || 'ประกาศข่าว').slice(0, 160),
+                body: String(body || '').slice(0, 2000),
+                category: String(category || 'news').slice(0, 40),
                 timeLabel,
                 createdAt: Date.now()
             }).catch(() => {});
         },
         upsertRoom: (room) => {
-            if (!db || !room || !room.id) return;
-            db.collection('sf_rooms').doc(String(room.id)).set({
+            const myUid = getAuthUid();
+            if (!db || !room || !room.id || !myUid) return;
+            const ref = db.collection('sf_rooms').doc(String(room.id));
+            const rawName = String((typeof currentUser !== 'undefined' && currentUser && currentUser.name) ? currentUser.name : 'นักเรียน').trim();
+            const myName = (rawName || 'นักเรียน').slice(0, 60);
+
+            if (room._op === 'join' || room._op === 'leave') {
+                db.runTransaction(async tx => {
+                    const snap = await tx.get(ref);
+                    if (!snap.exists) return;
+                    const d = snap.data() || {};
+                    const peerUids = Array.isArray(d.peerUids) ? [...d.peerUids] : [];
+                    const peers = Array.isArray(d.peers) ? [...d.peers] : [];
+                    if (room._op === 'join') {
+                        if (peerUids.includes(myUid) || peerUids.length >= 100 || peers.length >= 100) return;
+                        peerUids.push(myUid);
+                        peers.push(myName);
+                        tx.update(ref, { peers, peerUids, updatedAt: Date.now() });
+                    } else {
+                        const uidIdx = peerUids.indexOf(myUid);
+                        if (uidIdx === -1) return;
+                        peerUids.splice(uidIdx, 1);
+                        if (uidIdx < peers.length) {
+                            peers.splice(uidIdx, 1);
+                        } else if (peers.length > 0) {
+                            peers.pop();
+                        }
+                        if (peerUids.length === 0) {
+                            tx.delete(ref);
+                        } else {
+                            tx.update(ref, { peers, peerUids, lastLeaveIdx: uidIdx, updatedAt: Date.now() });
+                        }
+                    }
+                }).catch(() => {});
+                return;
+            }
+
+            const hostName = (String(room.host || myName || 'นักเรียน').trim() || 'นักเรียน').slice(0, 60);
+            ref.set({
                 id: String(room.id),
-                name: room.name || 'ห้องอ่านหนังสือ',
-                code: room.code || '',
-                host: room.host || '',
-                hostEmail: room.hostEmail || '',
-                peers: Array.isArray(room.peers) ? room.peers : [],
+                name: (String(room.name || 'ห้องอ่านหนังสือ').trim() || 'ห้องอ่านหนังสือ').slice(0, 100),
+                code: (String(room.code || 'STD-0000').trim() || 'STD-0000').slice(0, 20),
+                host: hostName,
+                hostUid: myUid,
+                peers: [hostName],
+                peerUids: [myUid],
                 createdAt: Number(room.createdAt || Date.now()),
                 updatedAt: Date.now()
-            }, { merge: true }).catch(() => {});
+            }).catch(() => {});
         },
         deleteRoom: (roomId) => {
-            if (!db || !roomId) return;
+            if (!db || !roomId || !getAuthUid()) return;
             db.collection('sf_rooms').doc(String(roomId)).delete().catch(() => {});
         },
         sendRoomChatMessage: (msg) => {
-            if (!db || !msg || !msg.id) return;
+            const myUid = getAuthUid();
+            if (!db || !msg || !msg.id || !myUid) return;
+            const text = String(msg.text || '').trim().slice(0, 1000);
+            if (!text) return;
             db.collection('sf_room_messages').doc(String(msg.id)).set({
                 id: String(msg.id),
                 roomId: String(msg.roomId || ''),
-                sender: msg.sender || 'นักเรียน',
-                senderEmail: msg.senderEmail || '',
-                text: msg.text || '',
-                time: msg.time || '',
+                sender: String(msg.sender || 'นักเรียน').slice(0, 60),
+                senderUid: myUid,
+                text,
+                time: String(msg.time || '00:00').slice(0, 40),
                 createdAt: Number(msg.createdAt || Date.now())
             }).catch(() => {});
         },
@@ -17168,32 +17712,59 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
             if (!db || !email || !isCurrentUserAdmin()) return;
             const em = String(email).trim().toLowerCase();
             if (isSoleAdminEmail(em)) return;
+            const targetDocId = findUserDocId(em);
+            const tgUid = resolveUid(em);
+            if (targetDocId) db.collection('sf_users').doc(targetDocId).delete().catch(() => {});
             const ek = emailToDocId(em);
-            if (!ek) return;
-            db.collection('sf_users').doc(ek).delete().catch(() => {});
+            if (ek && ek !== targetDocId) db.collection('sf_users').doc(ek).delete().catch(() => {});
+            if (tgUid) db.collection('sf_profiles').doc(tgUid).delete().catch(() => {});
         },
         upsertExam: (ex) => {
-            if (!db || !ex || !ex.id) return;
-            db.collection('sf_exams').doc(String(ex.id)).set({
+            const myUid = getAuthUid();
+            if (!db || !ex || !ex.id || !myUid) return;
+            const ref = db.collection('sf_exams').doc(String(ex.id));
+            if (ex.uploaderUid && ex.uploaderUid !== myUid && isCurrentUserAdmin()) {
+                ref.update({
+                    status: ex.status === 'pending' ? 'pending' : 'approved',
+                    updatedAt: Date.now()
+                }).catch(() => {});
+                return;
+            }
+            ref.set({
                 id: String(ex.id),
-                title: ex.title || 'เอกสารประกอบการเรียน',
-                subject: ex.subject || 'ทั่วไป',
-                uploader: ex.uploader || 'นักเรียน',
-                uploaderEmail: ex.uploaderEmail || '',
-                date: ex.date || new Date().toLocaleDateString('en-CA'),
-                downloads: Number(ex.downloads || 0),
-                status: ex.status || 'approved',
-                fileName: ex.fileName || '',
-                fileType: ex.fileType || 'application/octet-stream',
-                fileSize: Number(ex.fileSize || 0),
-                cloudDataUrl: ex.cloudDataUrl || '',
+                title: String(ex.title || 'เอกสารประกอบการเรียน').slice(0, 160),
+                subject: String(ex.subject || 'ทั่วไป').slice(0, 80),
+                uploader: String(ex.uploader || 'นักเรียน').slice(0, 60),
+                uploaderUid: ex.uploaderUid || myUid,
+                date: String(ex.date || new Date().toLocaleDateString('en-CA')).slice(0, 40),
+                downloads: Math.max(0, Math.floor(Number(ex.downloads || 0))),
+                downloadedBy: Array.isArray(ex.downloadedBy) ? ex.downloadedBy.slice(0, 2000) : [],
+                status: ex.status === 'pending' ? 'pending' : 'approved',
+                fileName: String(ex.fileName || '').slice(0, 200),
+                fileType: String(ex.fileType || 'application/octet-stream').slice(0, 120),
+                fileSize: Math.max(0, Number(ex.fileSize || 0)),
+                cloudDataUrl: String(ex.cloudDataUrl || '').slice(0, 950000),
                 createdAt: Number(ex.createdAt || Date.now()),
                 updatedAt: Date.now()
-            }, { merge: true }).catch(() => {});
+            }).catch(() => {});
         },
-        incrementExamDownloads: (examId, nextCount) => {
-            if (!db || !examId) return;
-            db.collection('sf_exams').doc(String(examId)).set({ downloads: Number(nextCount || 1) }, { merge: true }).catch(() => {});
+        incrementExamDownloads: (examId) => {
+            const myUid = getAuthUid();
+            if (!db || !examId || !myUid) return;
+            const ref = db.collection('sf_exams').doc(String(examId));
+            db.runTransaction(async tx => {
+                const snap = await tx.get(ref);
+                if (!snap.exists) return;
+                const d = snap.data() || {};
+                if (d.uploaderUid === myUid) return;
+                const by = Array.isArray(d.downloadedBy) ? [...d.downloadedBy] : [];
+                if (by.includes(myUid) || by.length >= 2000) return;
+                by.push(myUid);
+                tx.update(ref, {
+                    downloads: Math.max(0, Math.floor(Number(d.downloads || 0))) + 1,
+                    downloadedBy: by
+                });
+            }).catch(() => {});
         },
         deleteExam: (examId) => {
             if (!db || !examId || !isCurrentUserAdmin()) return;
@@ -17215,23 +17786,26 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
             }
             try { localStorage.setItem('sf_following_v1_' + myEm, JSON.stringify(curList)); } catch {}
 
-            if (db) {
-                const myId = emailToDocId(myEm);
-                await db.collection('sf_users').doc(myId).set({
-                    email: myEm,
-                    following: curList,
-                    updatedAt: Date.now()
-                }, { merge: true }).catch(() => {});
-
-                const ids = [myId, emailToDocId(tgEm)].sort();
-                const pairId = ids.join('__');
-                db.collection('sf_friendships').doc(pairId).set({
-                    id: pairId,
-                    users: [myEm, tgEm].sort(),
-                    userIds: ids,
-                    createdBy: myEm,
-                    createdAt: Date.now()
-                }, { merge: true }).catch(() => {});
+            const myUid = getAuthUid();
+            const tgUid = resolveUid(targetEmail);
+            if (db && myUid) {
+                pushUserCloudSnapshot();
+                if (tgUid && tgUid !== myUid) {
+                    const userUids = [myUid, tgUid].sort();
+                    const pairId = userUids.join('__');
+                    const fRef = db.collection('sf_friendships').doc(pairId);
+                    try {
+                        const fSnap = await fRef.get();
+                        if (!fSnap.exists) {
+                            await fRef.set({
+                                id: pairId,
+                                userUids,
+                                createdByUid: myUid,
+                                createdAt: Date.now()
+                            });
+                        }
+                    } catch {}
+                }
             }
             return true;
         },
@@ -17257,59 +17831,120 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
                 });
             }
 
-            if (db) {
-                const myId = emailToDocId(myEm);
-                await db.collection('sf_users').doc(myId).set({
-                    email: myEm,
-                    following: curList,
-                    updatedAt: Date.now()
-                }, { merge: true }).catch(() => {});
-
-                const ids = [myId, emailToDocId(tgEm)].sort();
-                const pairId = ids.join('__');
-                db.collection('sf_friendships').doc(pairId).delete().catch(() => {});
+            const myUid = getAuthUid();
+            const tgUid = resolveUid(targetEmail);
+            if (db && myUid) {
+                pushUserCloudSnapshot();
+                if (tgUid && tgUid !== myUid) {
+                    const pairId = [myUid, tgUid].sort().join('__');
+                    db.collection('sf_friendships').doc(pairId).delete().catch(() => {});
+                }
             }
             return true;
         },
         sendDM: async (msg) => {
-            if (!db || !msg || !msg.id) return false;
-            const senderEmail = String(msg.senderEmail || '').trim().toLowerCase();
-            const toEmail = String(msg.toEmail || '').trim().toLowerCase();
-            if (!senderEmail || !toEmail) return false;
+            const myUid = getAuthUid();
+            if (!db || !msg || !msg.id || !myUid) return false;
+            const toUid = resolveUid(msg.toUid || msg.toEmail);
+            if (!toUid || toUid === myUid) return false;
+            const text = String(msg.text || '').trim().slice(0, 2000);
+            if (!text) return false;
+            const canonicalPairId = [myUid.toLowerCase(), toUid.toLowerCase()].sort().join('__');
             const cleanMsg = {
-                ...msg,
-                senderEmail,
-                toEmail,
-                participants: [senderEmail, toEmail].sort()
+                id: String(msg.id),
+                pairId: canonicalPairId,
+                senderUid: myUid,
+                senderName: (String(msg.senderName || currentUser?.name || 'นักเรียน').trim() || 'นักเรียน').slice(0, 60),
+                toUid,
+                participantUids: [myUid, toUid].sort(),
+                text,
+                time: (String(msg.time || '00:00').trim() || '00:00').slice(0, 40),
+                createdAt: Number(msg.createdAt || Date.now())
             };
+            if (msg.inviteRoomId) cleanMsg.inviteRoomId = String(msg.inviteRoomId).slice(0, 128);
+            if (msg.inviteRoomName) cleanMsg.inviteRoomName = String(msg.inviteRoomName).slice(0, 100);
+            if (msg.inviteRoomCode) cleanMsg.inviteRoomCode = String(msg.inviteRoomCode).slice(0, 20);
             await db.collection('sf_dm_messages').doc(String(msg.id)).set(cleanMsg);
             return true;
         },
         sendNudge: async (nudge) => {
-            if (!db || !nudge || !nudge.id) return false;
-            await db.collection('sf_nudges').doc(String(nudge.id)).set(nudge);
+            const myUid = getAuthUid();
+            if (!db || !nudge || !nudge.id || !myUid) return false;
+            const isAdminInbox = String(nudge.id).startsWith('don_')
+                || String(nudge.id).startsWith('fbk_')
+                || isSoleAdminEmail(nudge.toEmail);
+            let toUid = isAdminInbox ? 'ADMIN_INBOX' : resolveUid(nudge.toUid || nudge.toEmail);
+            if (!toUid || toUid === myUid) {
+                if (isAdminInbox) toUid = 'ADMIN_INBOX';
+                else return false;
+            }
+            const message = String(nudge.message || '').trim().slice(0, 1000);
+            if (!message) return false;
+            await db.collection('sf_nudges').doc(String(nudge.id)).set({
+                id: String(nudge.id),
+                fromUid: myUid,
+                fromName: (String(nudge.fromName || currentUser?.name || 'ผู้ใช้งาน').trim() || 'ผู้ใช้งาน').slice(0, 60),
+                toUid,
+                type: nudge.type === 'cheer' ? 'cheer' : 'nudge',
+                message,
+                createdAt: Number(nudge.createdAt || Date.now())
+            });
             return true;
         },
         upsertChallenge: async (ch) => {
-            if (!db || !ch || !ch.id) return false;
-            await db.collection('sf_challenges').doc(String(ch.id)).set(ch, { merge: true });
+            const myUid = getAuthUid();
+            if (!db || !ch || !ch.id || !myUid) return false;
+            const existing = (Array.isArray(window.__sfChallenges) ? window.__sfChallenges : []).find(x => x && x.id === ch.id);
+            if (existing && Array.isArray(existing.participantUids)) {
+                const prevClaimed = Array.isArray(existing.claimedByUids) ? existing.claimedByUids : [];
+                if (prevClaimed.includes(myUid)) return true;
+                await db.collection('sf_challenges').doc(String(ch.id)).update({
+                    claimedByUids: [...prevClaimed, myUid]
+                });
+                return true;
+            }
+            const rawParts = Array.isArray(ch.participants) ? ch.participants : [];
+            const peerKey = rawParts.find(p => resolveUid(p) !== myUid) || '';
+            const peerUid = resolveUid(peerKey);
+            if (!peerUid || peerUid === myUid) return false;
+            const cleanBaselines = {};
+            const rawBase = (ch.baselines && typeof ch.baselines === 'object') ? ch.baselines : {};
+            const myCanKey = myUid.toLowerCase();
+            const peerCanKey = peerUid.toLowerCase();
+            cleanBaselines[myCanKey] = Math.min(100000000, Math.max(0, Number(rawBase[myCanKey] ?? Object.values(rawBase)[0] ?? 0)));
+            cleanBaselines[peerCanKey] = Math.min(100000000, Math.max(0, Number(rawBase[peerCanKey] ?? Object.values(rawBase)[1] ?? 0)));
+            const createdAt = Number(ch.createdAt || Date.now());
+            const endsAt = Math.max(createdAt + 60000, Number(ch.endsAt || (createdAt + 7 * 86400000)));
+
+            await db.collection('sf_challenges').doc(String(ch.id)).set({
+                id: String(ch.id),
+                mode: ch.mode === 'versus' ? 'versus' : 'coop',
+                targetMins: Math.min(10080, Math.max(60, Number(ch.targetMins || 600))),
+                participantUids: [myUid, peerUid].sort(),
+                baselines: cleanBaselines,
+                claimedByUids: [],
+                createdByUid: myUid,
+                createdAt,
+                endsAt
+            });
             return true;
         },
         deleteChallenge: async (chId) => {
-            if (!db || !chId) return false;
+            if (!db || !chId || !getAuthUid()) return false;
             await db.collection('sf_challenges').doc(String(chId)).delete();
             return true;
         },
         refreshAdminData: async () => {
-            if (!db) {
+            if (!db || !isCurrentUserAdmin()) {
                 if (typeof renderAdminDashboard === 'function') renderAdminDashboard();
-                if (typeof showToast === 'function') showToast('ยังไม่เชื่อมต่อ Firebase กรุณารอสักครู่', 'error');
+                if (!db && typeof showToast === 'function') showToast('ยังไม่เชื่อมต่อ Firebase กรุณารอสักครู่', 'error');
                 return;
             }
             const btn = document.getElementById('admin-refresh-btn');
             if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
             try {
-                const [uSnap, rSnap, aDoc, mSnap, eSnap] = await Promise.all([
+                const [pSnap, uSnap, rSnap, aDoc, mSnap, eSnap] = await Promise.all([
+                    db.collection('sf_profiles').limit(300).get(),
                     db.collection('sf_users').limit(500).get(),
                     db.collection('sf_rooms').orderBy('createdAt', 'desc').limit(50).get(),
                     db.collection('sf_system').doc('announcement').get(),
@@ -17318,6 +17953,7 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
                 ]);
                 lastUsersDirFetchAt = Date.now();
                 const uDocs = [];
+                pSnap.forEach(d => uDocs.push({ id: d.id, _fromProfiles: true, ...(d.data() || {}) }));
                 uSnap.forEach(d => {
                     const raw = d.data() || {};
                     const { data, ...publicProfile } = raw;
@@ -17340,7 +17976,7 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
 
                 applyCloudAnnouncement(aDoc.exists ? (aDoc.data()?.text || '') : '');
                 if (typeof renderAdminDashboard === 'function') renderAdminDashboard();
-                if (typeof showToast === 'function') showToast(`อัปเดตข้อมูลจริงจากคลาวด์แล้ว (ผู้ใช้ ${uDocs.length} คน · ห้อง ${rDocs.length} ห้อง · ข้อสอบ ${eDocs.length} ไฟล์)`, 'success');
+                if (typeof showToast === 'function') showToast(`อัปเดตข้อมูลจริงจากคลาวด์แล้ว (ผู้ใช้ ${uSnap.size} คน · ห้อง ${rDocs.length} ห้อง · ข้อสอบ ${eDocs.length} ไฟล์)`, 'success');
             } catch (err) {
                 if (typeof showToast === 'function') showToast('รีเฟรชข้อมูลไม่สำเร็จ กรุณาลองใหม่', 'error');
             } finally {
@@ -17366,13 +18002,16 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
     // === PRODUCTION FIREBASE AUTHENTICATION (Email/Password + Google + Reset + Strict Sole-Admin Lock) ===
     function sfUpsertLocalProfile(fbUser, customName) {
         const email = String(fbUser.email || '').trim().toLowerCase();
+        const uid = String(fbUser.uid || '').trim();
         const isAdm = isSoleAdminEmail(email);
         const displayName = (customName || fbUser.displayName || email.split('@')[0] || 'นักเรียน').trim().slice(0, 30);
         let user = (typeof usersDB !== 'undefined' && Array.isArray(usersDB))
-            ? usersDB.find(u => u && String(u.email).toLowerCase() === email)
+            ? usersDB.find(u => u && ((uid && u.uid === uid) || String(u.email).toLowerCase() === email))
             : null;
         if (!user) {
             user = {
+                uid: uid,
+                userDocId: uid,
                 name: displayName,
                 email: email,
                 password: '',
@@ -17393,14 +18032,20 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
                 try { rawSet('studyflow_users', JSON.stringify(usersDB)); } catch {}
             }
         } else {
+            if (uid) {
+                user.uid = uid;
+                user.userDocId = uid;
+            }
+            user.email = email;
             user.isAdmin = isAdm;
             user.role = isAdm ? 'admin' : 'student';
             user.lastSeen = Date.now();
+            if (!user.joinedAt) user.joinedAt = Date.now();
             if (customName) user.name = displayName;
             if (!user.avatarUrl && fbUser.photoURL) user.avatarUrl = fbUser.photoURL;
             try { rawSet('studyflow_users', JSON.stringify(usersDB)); } catch {}
         }
-        syncUserProfileToCloud(user);
+        if (uid) registerUidMapping(uid, email, user.handle, uid);
         return user;
     }
 
@@ -17471,8 +18116,10 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
             try { await cred.user.updateProfile({ displayName: name }); } catch {}
             const user = sfUpsertLocalProfile(cred.user, name);
             cloudHydratedForEmail = email;
+            syncUserProfileToCloud(user);
             if (typeof loginUserSession === 'function') loginUserSession(user);
-            attachPrivateUserListeners(email);
+            attachPublicCloudListeners(cred.user.uid);
+            attachPrivateUserListeners(cred.user.uid, email);
             if (typeof showToast === 'function') showToast(`สมัครสมาชิกสำเร็จ ยินดีต้อนรับ ${user.name}!`, 'success');
             setTimeout(() => { pushUserCloudSnapshot(); pushMyRankingHeartbeat(); }, 400);
         } catch (err) {
@@ -17536,8 +18183,15 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
         }
         clearTimeout(syncTimer);
         cloudHydratedForEmail = '';
-        detachPrivateUserListeners();
+        detachAllCloudListeners();
+        rawDMDocs = [];
+        rawFriendshipDocs = [];
+        rawNudgeDocs = [];
+        rawChallengeDocs = [];
         window.__sfDMMessages = [];
+        window.__sfFriendships = [];
+        window.__sfCloudNudges = [];
+        window.__sfChallenges = [];
         try { if (auth) await auth.signOut(); } catch {}
         try { localStorage.removeItem('studyflow_logged_in'); } catch {}
         if (typeof currentUser !== 'undefined') currentUser = null;
@@ -17551,24 +18205,7 @@ document.getElementById('timer-subject')?.addEventListener('change', e => {
 
     window.addEventListener('load', () => {
         if (!auth) initFirebase();
-        if (!auth) return;
-        auth.getRedirectResult().then(res => {
-            if (res && res.user) {
-                const user = sfUpsertLocalProfile(res.user);
-                if (typeof loginUserSession === 'function') loginUserSession(user);
-                syncSessionWithCloud();
-            }
-        }).catch(() => {});
-
-        auth.onAuthStateChanged(fbUser => {
-            if (fbUser && fbUser.email) {
-                const user = sfUpsertLocalProfile(fbUser);
-                if (typeof currentUser === 'undefined' || !currentUser || currentUser.email !== user.email) {
-                    if (typeof loginUserSession === 'function') loginUserSession(user);
-                }
-                syncSessionWithCloud();
-            }
-        });
+        bindFirebaseAuthLifecycle();
     });
 })();
 </script>

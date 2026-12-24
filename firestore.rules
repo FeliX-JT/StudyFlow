@@ -1,93 +1,713 @@
 rules_version = '2';
+
+// Assumed Data Model:
+// 1. sf_users/{userId} (Private owner/admin user account & cloud snapshot; new docs keyed by auth.uid, legacy docs keyed by emailKey read-only for verified owner migration)
+//    -> uid: string (optional on legacy docs, == userId on owner docs, 1..128, immutable once set), name: string (1..60), email: string (3..254, lowercase, immutable), isAdmin: bool, role: string ('admin'|'student'), banned: bool (optional), xp: number (0..100000000), coins: number (0..100000000), balance: number (-100000000..100000000), focusTime: number (0..100000000), streak: number (0..100000), level: number (0..100000), avatarUrl: string (<=300000), equipped: list (<=8 whitelisted item IDs), targetFaculty: string (<=160), bio: string (<=300), handle: string (<=60), dekLabel: string (<=60), followingCsv: string (optional, <=25000), adminCoinGift: map|null (optional, admin-only, exact 5 bounded keys), data: map (optional, exact 13 whitelisted bounded string keys), joinedAt: number (0..9999999999999, immutable once set), lastSeen: number (0..9999999999999), updatedAt: number (0..9999999999999), dataUpdatedAt: number (optional, 0..9999999999999)
+// 2. sf_profiles/{uid} (Public PII-free social discovery profile; contains NO email or private settings)
+//    -> uid: string (== uid, 1..128, immutable), name: string (1..60), handle: string (<=60), dekLabel: string (<=60), bio: string (<=300), targetFaculty: string (<=160), avatarUrl: string (<=300000), xp: number, coins: number, focusTime: number, streak: number, level: number, equipped: list (<=8 whitelisted item IDs), followingCsv: string (optional, <=20000), joinedAt: number (required, immutable), lastSeen: number, updatedAt: number
+// 3. sf_daily_rankings/{dayKey}/entries/{uid} (Public PII-free daily study leaderboard; dayKey YYYY-MM-DD)
+//    -> uid: string (== uid, 1..128, immutable), name: string (1..60), seconds: number (0..86400), streak: number (0..100000), live: bool, equipped: list (<=8 whitelisted item IDs), updatedAt: number
+// 4. sf_system/{docId} (System banner & developer support config)
+//    -> announcement: text (string 0..1000), author (string <=80), updatedAt (number)
+//    -> dev_support: devName (string <=100), devBio (string <=500), ig (string <=300), tiktok (string <=300), line (string <=300), email (string <=254), promptpay (string <=40), accountName (string <=120), updatedAt (number)
+// 5. sf_announcements/{docId} (Admin notification bell announcements)
+//    -> title: string (1..160), body: string (0..2000), category: string (1..40), timeLabel: string (1..60), tab: string (optional, <=40), createdAt: number (immutable)
+// 6. sf_rooms/{roomId} (Public open-lobby study rooms; all signed-in students browse and join from the open lobby, not private invite-only rooms)
+//    -> id: string (== roomId, 1..128, immutable), name: string (1..100), code: string (1..20, immutable), host: string (1..60), hostUid: string (1..128, immutable), peers: list (<=100 bounded 1..60 display names strictly index-aligned with peerUids), peerUids: list (<=100 unique UIDs), lastLeaveIdx: int (optional, 0..99, witness index for exact index-aligned removal), createdAt: number (immutable), updatedAt: number
+// 7. sf_room_messages/{msgId} (Public open-lobby study room chat messages)
+//    -> id: string (== msgId, 1..128), roomId: string (1..128, must exist in sf_rooms & caller in peerUids), sender: string (1..60), senderUid: string (== auth.uid, 1..128), text: string (1..1000), time: string (1..40), createdAt: number
+// 8. sf_exams/{examId} (Moderated PII-free shared exam repository; non-admins read approved or own uploaded exams)
+//    -> id: string (== examId, 1..128, immutable), title: string (1..160), subject: string (1..80), uploader: string (1..60), uploaderUid: string (1..128, immutable), date: string (1..40), downloads: int (0..10000000), downloadedBy: list (<=2000 unique UIDs), status: string ('approved'|'pending'), fileName: string (optional, <=200), fileType: string (optional, <=120), fileSize: number (optional, 0..200000000), cloudDataUrl: string (optional, <=950000), createdAt: number (immutable), updatedAt: number
+// 9. sf_dm_messages/{msgId} (Private 1-on-1 direct messages)
+//    -> id: string (== msgId, 1..128), pairId: string (canonical sorted lower(uid0)+'__'+lower(uid1)), senderUid: string (== auth.uid, 1..128), senderName: string (1..60), toUid: string (1..128, != auth.uid), participantUids: list (size 2, sorted unique bounded UIDs == {auth.uid, toUid}), text: string (1..2000), time: string (1..40), inviteRoomId: string (optional, <=128), inviteRoomName: string (optional, <=100), inviteRoomCode: string (optional, <=20), createdAt: number
+// 10. sf_friendships/{pairId} (Private 2-user canonical friendship edges)
+//    -> id: string (== pairId == userUids[0]+'__'+userUids[1]), userUids: list (size 2, sorted unique bounded UIDs containing auth.uid), createdByUid: string (== auth.uid, 1..128), createdAt: number
+// 11. sf_nudges/{nudgeId} (Private cheers, study nudges, and admin feedback/donate alerts)
+//    -> id: string (== nudgeId, 1..128), fromUid: string (== auth.uid, 1..128), fromName: string (1..60), toUid: string (1..128, != auth.uid), type: string ('cheer'|'nudge'), message: string (1..1000), createdAt: number
+// 12. sf_challenges/{challengeId} (Private 2-player 7-day study challenges between established friends in sf_friendships)
+//    -> id: string (== challengeId, 1..128), mode: string ('coop'|'versus'), targetMins: number (60..10080), participantUids: list (size 2, sorted unique bounded UIDs with existing sf_friendships doc), baselines: map (exact 2 lowercase participant UID keys -> numbers 0..100000000), claimedByUids: list (<=2 unique subset of participantUids), createdByUid: string (== auth.uid, 1..128), createdAt: number, endsAt: number (> createdAt)
+//
+// Access Matrix:
+// - sf_users/{userId}: get = owner (userId == auth.uid), legacy verified email owner (resource != null), or sole admin; list = sole admin; create/update = owner (non-privileged fields on own uid doc) or sole admin; delete = sole admin
+// - sf_profiles/{uid}: get/list = authenticated; create/update = owner (or admin on update); delete = owner or admin
+// - sf_daily_rankings/{dayKey}/entries/{uid}: get/list = authenticated; create/update = owner; delete = owner or admin
+// - sf_system/{docId}, sf_announcements/{docId}: get/list = authenticated; create/update/delete = sole admin
+// - sf_rooms/{roomId} (open public lobby): get/list = authenticated; create = authenticated host; update = admin/host metadata (peers, peerUids, lastLeaveIdx locked), or peer +1 append join / -1 exact index-aligned slice leave; delete = host, last remaining peer auto-disband, or admin
+// - sf_room_messages/{msgId} (open public lobby): get/list = authenticated; create = authenticated member in parent room peerUids; update = none; delete = sender or admin
+// - sf_exams/{examId}: get/list = approved exams for authenticated students, own uploaded exams for uploader, or all exams for sole admin; create = authenticated uploader (downloads == 0, approved); update = admin (moderation/metadata), uploader (metadata), or non-uploader peer (+1 UID-set download on approved exams); delete = uploader or admin
+// - sf_dm_messages/{msgId}: get/list = participantUids member; create = sender in participantUids; update = none; delete = sender
+// - sf_friendships/{pairId}: get = userUids member (or participant in canonical pairId when checking non-existence); list = userUids member; create = creator in canonical userUids; update = none; delete = userUids member
+// - sf_nudges/{nudgeId}: get/list = sender, recipient, or sole admin; create = sender; update = none; delete = sender, recipient, or sole admin
+// - sf_challenges/{challengeId}: get/list = participantUids member; create = creator in participantUids with verified canonical sf_friendships doc; update = participant claiming own reward once (+1 UID-set); delete = participantUids member
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null && request.auth.token.email != null;
+
+    function isAuthenticated() {
+      return request.auth != null;
     }
 
-    function myEmail() {
-      return request.auth.token.email.lower();
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
     }
 
-    function myDocId() {
-      return myEmail().replace('[^a-z0-9]', '_');
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '') == 'lxcky1762@gmail.com';
     }
 
-    function isSoleAdmin() {
-      return isSignedIn() && myEmail() == 'lxcky1762@gmail.com';
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
     }
 
-    // User profiles & personal study snapshots
-    match /sf_users/{userId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSoleAdmin() || (
-        isSignedIn()
-        && request.resource.data.email.lower() == myEmail()
-        && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false)
-        && (!('banned' in request.resource.data) || request.resource.data.banned == (resource != null && 'banned' in resource.data ? resource.data.banned : false))
-        && (!('adminCoinGift' in request.resource.data) || (resource != null && request.resource.data.adminCoinGift == resource.data.adminCoinGift))
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalBoundedString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNonNegNumber(data, key, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= 0 && data[key] <= maxVal);
+    }
+
+    function isValidTimestampNum(val) {
+      return val is number && val >= 0 && val <= 9999999999999;
+    }
+
+    function isValidLowerEmail(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 254
+        && email == email.lower()
+        && email.matches("^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$");
+    }
+
+    function isValidEquippedList(eq) {
+      return eq is list
+        && eq.size() <= 8
+        && eq.toSet().size() == eq.size()
+        && [
+          'acc_glasses', 'acc_ribbon', 'acc_star_pin', 'acc_headset',
+          'acc_crown', 'dec_lamp', 'dec_cactus', 'dec_matcha'
+        ].hasAll(eq);
+    }
+
+    function isValidCoinGift(g) {
+      return g == null || (
+        g is map
+        && g.keys().hasAll(['id', 'amount', 'reason', 'byAdmin', 'at'])
+        && g.keys().hasOnly(['id', 'amount', 'reason', 'byAdmin', 'at'])
+        && isBoundedString(g.id, 1, 80)
+        && g.amount is number && g.amount >= -100000000 && g.amount <= 100000000
+        && isBoundedString(g.reason, 0, 120)
+        && isBoundedString(g.byAdmin, 3, 254)
+        && isValidTimestampNum(g.at)
       );
-      allow delete: if isSoleAdmin();
     }
 
-    // System announcements & developer/PromptPay config (Admin write-only)
+    function isValidUserDataMap(dataMap, email) {
+      let uKey = 'studyflow_userdata_' + email;
+      let pKey = 'sf_profile_v1_' + email;
+      let fKey = 'sf_following_v1_' + email;
+      return dataMap is map
+        && dataMap.keys().hasOnly([
+          'sf_nibby_companion_v3', 'sf_study_logs_v3', 'sf_spaced_rep_v3',
+          'sf_mock_mistakes_v3', 'sf_mock_history_v3', 'sf_mock_attempts_v1',
+          'sf_netsat_calc_v1', 'sf_notifications_v1', 'sf_daily_checkin_v1',
+          'sf_daily_goal_mins_v1', uKey, pKey, fKey
+        ])
+        && isOptionalBoundedString(dataMap, 'sf_nibby_companion_v3', 50000)
+        && isOptionalBoundedString(dataMap, 'sf_study_logs_v3', 200000)
+        && isOptionalBoundedString(dataMap, 'sf_spaced_rep_v3', 250000)
+        && isOptionalBoundedString(dataMap, 'sf_mock_mistakes_v3', 200000)
+        && isOptionalBoundedString(dataMap, 'sf_mock_history_v3', 150000)
+        && isOptionalBoundedString(dataMap, 'sf_mock_attempts_v1', 200000)
+        && isOptionalBoundedString(dataMap, 'sf_netsat_calc_v1', 50000)
+        && isOptionalBoundedString(dataMap, 'sf_notifications_v1', 100000)
+        && isOptionalBoundedString(dataMap, 'sf_daily_checkin_v1', 50000)
+        && isOptionalBoundedString(dataMap, 'sf_daily_goal_mins_v1', 1000)
+        && isOptionalBoundedString(dataMap, uKey, 350000)
+        && isOptionalBoundedString(dataMap, pKey, 50000)
+        && isOptionalBoundedString(dataMap, fKey, 25000);
+    }
+
+    // 1. Private User Account & Snapshot Document (sf_users/{userId})
+    function isValidUserDoc(d) {
+      return hasRequiredFields(d, ['name', 'email', 'isAdmin', 'role', 'updatedAt'])
+        && hasOnlyAllowedFields(d, [
+          'uid', 'name', 'email', 'isAdmin', 'role', 'banned',
+          'xp', 'coins', 'adminCoinGift', 'balance', 'focusTime', 'streak', 'level',
+          'avatarUrl', 'equipped', 'targetFaculty', 'bio', 'handle', 'dekLabel',
+          'followingCsv', 'joinedAt', 'lastSeen', 'updatedAt', 'dataUpdatedAt', 'data'
+        ])
+        && (!('uid' in d) || isBoundedString(d.uid, 1, 128))
+        && isBoundedString(d.name, 1, 60)
+        && isValidLowerEmail(d.email)
+        && d.isAdmin is bool
+        && (d.role == 'student' || d.role == 'admin')
+        && (!('banned' in d) || d.banned is bool)
+        && isOptionalNonNegNumber(d, 'xp', 100000000)
+        && isOptionalNonNegNumber(d, 'coins', 100000000)
+        && (!('balance' in d) || (d.balance is number && d.balance >= -100000000 && d.balance <= 100000000))
+        && isOptionalNonNegNumber(d, 'focusTime', 100000000)
+        && isOptionalNonNegNumber(d, 'streak', 100000)
+        && isOptionalNonNegNumber(d, 'level', 100000)
+        && isOptionalBoundedString(d, 'avatarUrl', 300000)
+        && (!('equipped' in d) || isValidEquippedList(d.equipped))
+        && isOptionalBoundedString(d, 'targetFaculty', 160)
+        && isOptionalBoundedString(d, 'bio', 300)
+        && isOptionalBoundedString(d, 'handle', 60)
+        && isOptionalBoundedString(d, 'dekLabel', 60)
+        && isOptionalBoundedString(d, 'followingCsv', 25000)
+        && (!('adminCoinGift' in d) || isValidCoinGift(d.adminCoinGift))
+        && (!('data' in d) || isValidUserDataMap(d.data, d.email))
+        && isOptionalNonNegNumber(d, 'joinedAt', 9999999999999)
+        && isOptionalNonNegNumber(d, 'lastSeen', 9999999999999)
+        && isValidTimestampNum(d.updatedAt)
+        && isOptionalNonNegNumber(d, 'dataUpdatedAt', 9999999999999);
+    }
+
+    function isLegacyVerifiedUserOwner() {
+      return isAuthenticated()
+        && resource != null
+        && !('uid' in resource.data)
+        && request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '').lower() == resource.data.get('email', '').lower();
+    }
+
+    function uidLockedOrBackfilled(userId) {
+      return ('uid' in request.resource.data)
+        && request.resource.data.uid == userId
+        && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid);
+    }
+
+    function joinedAtLockedOrBackfilled() {
+      return ('joinedAt' in request.resource.data)
+        && (!('joinedAt' in resource.data) || request.resource.data.joinedAt == resource.data.joinedAt);
+    }
+
+    match /sf_users/{userId} {
+      allow get: if isOwner(userId) || isAdmin() || isLegacyVerifiedUserOwner();
+      allow list: if isAdmin();
+
+      allow create: if (isAdmin() && isValidUserDoc(request.resource.data))
+        || (
+          isOwner(userId)
+          && isValidUserDoc(request.resource.data)
+          && ('uid' in request.resource.data)
+          && request.resource.data.uid == userId
+          && ('joinedAt' in request.resource.data)
+          && request.resource.data.email != 'lxcky1762@gmail.com'
+          && (
+            request.auth.token.get('email_verified', false) != true
+            || request.resource.data.email == request.auth.token.get('email', '').lower()
+          )
+          && request.resource.data.isAdmin == false
+          && request.resource.data.role == 'student'
+          && request.resource.data.get('banned', false) == false
+          && request.resource.data.get('adminCoinGift', null) == null
+        );
+
+      allow update: if (
+          isAdmin()
+          && isValidUserDoc(request.resource.data)
+          && areImmutableFieldsUnchanged(['uid', 'email', 'joinedAt'])
+        ) || (
+          isOwner(userId)
+          && isValidUserDoc(request.resource.data)
+          && uidLockedOrBackfilled(userId)
+          && joinedAtLockedOrBackfilled()
+          && resource.data.get('banned', false) == false
+          && areImmutableFieldsUnchanged(['email', 'isAdmin', 'role', 'banned', 'adminCoinGift'])
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 2. Public PII-Free Social Discovery Profile (sf_profiles/{uid})
+    function isValidPublicProfile(d) {
+      return hasRequiredFields(d, ['uid', 'name', 'joinedAt', 'updatedAt'])
+        && hasOnlyAllowedFields(d, [
+          'uid', 'name', 'handle', 'dekLabel', 'bio', 'targetFaculty', 'avatarUrl',
+          'xp', 'coins', 'focusTime', 'streak', 'level', 'equipped', 'followingCsv',
+          'joinedAt', 'lastSeen', 'updatedAt'
+        ])
+        && isBoundedString(d.uid, 1, 128)
+        && isBoundedString(d.name, 1, 60)
+        && isOptionalBoundedString(d, 'handle', 60)
+        && isOptionalBoundedString(d, 'dekLabel', 60)
+        && isOptionalBoundedString(d, 'bio', 300)
+        && isOptionalBoundedString(d, 'targetFaculty', 160)
+        && isOptionalBoundedString(d, 'avatarUrl', 300000)
+        && isOptionalNonNegNumber(d, 'xp', 100000000)
+        && isOptionalNonNegNumber(d, 'coins', 100000000)
+        && isOptionalNonNegNumber(d, 'focusTime', 100000000)
+        && isOptionalNonNegNumber(d, 'streak', 100000)
+        && isOptionalNonNegNumber(d, 'level', 100000)
+        && (!('equipped' in d) || isValidEquippedList(d.equipped))
+        && isOptionalBoundedString(d, 'followingCsv', 20000)
+        && isValidTimestampNum(d.joinedAt)
+        && isOptionalNonNegNumber(d, 'lastSeen', 9999999999999)
+        && isValidTimestampNum(d.updatedAt);
+    }
+
+    match /sf_profiles/{uid} {
+      allow get, list: if isAuthenticated();
+      allow create: if isOwner(uid)
+        && isValidPublicProfile(request.resource.data)
+        && request.resource.data.uid == uid;
+      allow update: if (isOwner(uid) || isAdmin())
+        && isValidPublicProfile(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'joinedAt']);
+      allow delete: if isAdmin() || isOwner(uid);
+    }
+
+    // 3. PII-Free Daily Study Leaderboard (sf_daily_rankings/{dayKey}/entries/{uid})
+    function isValidRankingEntry(d) {
+      return hasRequiredFields(d, ['uid', 'name', 'seconds', 'streak', 'live', 'updatedAt'])
+        && hasOnlyAllowedFields(d, ['uid', 'name', 'seconds', 'streak', 'live', 'equipped', 'updatedAt'])
+        && isBoundedString(d.uid, 1, 128)
+        && isBoundedString(d.name, 1, 60)
+        && d.seconds is number && d.seconds >= 0 && d.seconds <= 86400
+        && d.streak is number && d.streak >= 0 && d.streak <= 100000
+        && d.live is bool
+        && (!('equipped' in d) || isValidEquippedList(d.equipped))
+        && isValidTimestampNum(d.updatedAt);
+    }
+
+    match /sf_daily_rankings/{dayKey}/entries/{uid} {
+      allow get, list: if isAuthenticated();
+      allow create: if isOwner(uid)
+        && dayKey.matches("^\\d{4}-\\d{2}-\\d{2}$")
+        && isValidRankingEntry(request.resource.data)
+        && request.resource.data.uid == uid;
+      allow update: if isOwner(uid)
+        && dayKey.matches("^\\d{4}-\\d{2}-\\d{2}$")
+        && isValidRankingEntry(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid']);
+      allow delete: if isAdmin() || isOwner(uid);
+    }
+
+    // 4. System Banner & Developer Support Config (sf_system/{docId})
+    function isValidSystemDoc(docId, d) {
+      return (
+        docId == 'announcement'
+        && hasRequiredFields(d, ['text', 'updatedAt'])
+        && hasOnlyAllowedFields(d, ['text', 'author', 'updatedAt'])
+        && isBoundedString(d.text, 0, 1000)
+        && isOptionalBoundedString(d, 'author', 80)
+        && isValidTimestampNum(d.updatedAt)
+      ) || (
+        docId == 'dev_support'
+        && hasRequiredFields(d, ['updatedAt'])
+        && hasOnlyAllowedFields(d, ['devName', 'devBio', 'ig', 'tiktok', 'line', 'email', 'promptpay', 'accountName', 'updatedAt'])
+        && isOptionalBoundedString(d, 'devName', 100)
+        && isOptionalBoundedString(d, 'devBio', 500)
+        && isOptionalBoundedString(d, 'ig', 300)
+        && isOptionalBoundedString(d, 'tiktok', 300)
+        && isOptionalBoundedString(d, 'line', 300)
+        && isOptionalBoundedString(d, 'email', 254)
+        && isOptionalBoundedString(d, 'promptpay', 40)
+        && isOptionalBoundedString(d, 'accountName', 120)
+        && isValidTimestampNum(d.updatedAt)
+      );
+    }
+
     match /sf_system/{docId} {
-      allow read: if true;
-      allow write: if isSoleAdmin();
+      allow get, list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidSystemDoc(docId, request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 5. Admin Bell Announcements (sf_announcements/{docId})
+    function isValidAnnouncement(d) {
+      return hasRequiredFields(d, ['title', 'body', 'category', 'timeLabel', 'createdAt'])
+        && hasOnlyAllowedFields(d, ['title', 'body', 'category', 'timeLabel', 'tab', 'createdAt'])
+        && isBoundedString(d.title, 1, 160)
+        && isBoundedString(d.body, 0, 2000)
+        && isBoundedString(d.category, 1, 40)
+        && isBoundedString(d.timeLabel, 1, 60)
+        && isOptionalBoundedString(d, 'tab', 40)
+        && isValidTimestampNum(d.createdAt);
     }
 
     match /sf_announcements/{docId} {
-      allow read: if true;
-      allow write: if isSoleAdmin();
+      allow get, list: if isAuthenticated();
+      allow create: if isAdmin() && isValidAnnouncement(request.resource.data);
+      allow update: if isAdmin()
+        && isValidAnnouncement(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
     }
 
-    // Private 1-on-1 Direct Messages (readable/writable only by sender or recipient)
-    match /sf_dm_messages/{msgId} {
-      allow read: if isSignedIn() && (
-        resource.data.senderEmail == myEmail()
-        || resource.data.toEmail == myEmail()
-        || ('participants' in resource.data && myEmail() in resource.data.participants)
-      );
-      allow create: if isSignedIn() && request.resource.data.senderEmail == myEmail();
-      allow update, delete: if isSoleAdmin() || (isSignedIn() && resource.data.senderEmail == myEmail());
+    // 6. Open Public-Lobby Study Rooms (sf_rooms/{roomId})
+    function isValidRoom(d) {
+      return hasRequiredFields(d, ['id', 'name', 'code', 'host', 'hostUid', 'peers', 'peerUids', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(d, ['id', 'name', 'code', 'host', 'hostUid', 'peers', 'peerUids', 'lastLeaveIdx', 'createdAt', 'updatedAt'])
+        && isBoundedString(d.id, 1, 128)
+        && isBoundedString(d.name, 1, 100)
+        && isBoundedString(d.code, 1, 20)
+        && isBoundedString(d.host, 1, 60)
+        && isBoundedString(d.hostUid, 1, 128)
+        && d.peers is list && d.peers.size() <= 100
+        && d.peerUids is list && d.peerUids.size() <= 100
+        && d.peerUids.toSet().size() == d.peerUids.size()
+        && d.peers.size() == d.peerUids.size()
+        && (!('lastLeaveIdx' in d) || (d.lastLeaveIdx is int && d.lastLeaveIdx >= 0 && d.lastLeaveIdx < 100))
+        && isValidTimestampNum(d.createdAt)
+        && isValidTimestampNum(d.updatedAt);
     }
 
-    // Daily study leaderboard
-    match /sf_daily_rankings/{dayKey}/entries/{entryId} {
-      allow read: if true;
-      allow write: if isSignedIn() && request.resource.data.email.lower() == myEmail();
+    function isPeerJoiningRoom() {
+      let oldUids = resource.data.get('peerUids', []);
+      let oldPeers = resource.data.get('peers', []);
+      let oldCount = oldUids.size();
+      return oldPeers.size() == oldCount
+        && !(request.auth.uid in oldUids)
+        && isBoundedString(request.auth.uid, 1, 128)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['peers', 'peerUids', 'updatedAt'])
+        && request.resource.data.peerUids.size() == oldCount + 1
+        && request.resource.data.peerUids[0:oldCount] == oldUids
+        && request.resource.data.peerUids[oldCount] == request.auth.uid
+        && request.resource.data.peers.size() == oldCount + 1
+        && request.resource.data.peers[0:oldCount] == oldPeers
+        && isBoundedString(request.resource.data.peers[oldCount], 1, 60);
     }
 
-    // Shared Study Rooms, Room Chat, Friendships, Nudges, Challenges, and Exams
+    function isPeerLeavingRoom() {
+      let oldUids = resource.data.get('peerUids', []);
+      let oldPeers = resource.data.get('peers', []);
+      let oldCount = oldUids.size();
+      let idx = request.resource.data.get('lastLeaveIdx', -1);
+      return oldPeers.size() == oldCount
+        && oldCount >= 2
+        && idx is int
+        && idx >= 0
+        && idx < oldCount
+        && oldUids[idx] == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['peers', 'peerUids', 'lastLeaveIdx', 'updatedAt'])
+        && (
+          (
+            idx == 0
+            && request.resource.data.peerUids == oldUids[1:oldCount]
+            && request.resource.data.peers == oldPeers[1:oldCount]
+          ) || (
+            idx == oldCount - 1
+            && request.resource.data.peerUids == oldUids[0:oldCount - 1]
+            && request.resource.data.peers == oldPeers[0:oldCount - 1]
+          ) || (
+            idx > 0
+            && idx < oldCount - 1
+            && request.resource.data.peerUids == oldUids[0:idx].concat(oldUids[idx + 1:oldCount])
+            && request.resource.data.peers == oldPeers[0:idx].concat(oldPeers[idx + 1:oldCount])
+          )
+        );
+    }
+
     match /sf_rooms/{roomId} {
-      allow read: if true;
-      allow write: if isSignedIn();
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated()
+        && isValidRoom(request.resource.data)
+        && !('lastLeaveIdx' in request.resource.data)
+        && request.resource.data.id == roomId
+        && isBoundedString(request.auth.uid, 1, 128)
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.peerUids == [request.auth.uid]
+        && request.resource.data.peers.size() == 1
+        && isBoundedString(request.resource.data.peers[0], 1, 60)
+        && request.resource.data.peers[0] == request.resource.data.host;
+      allow update: if isAuthenticated()
+        && isValidRoom(request.resource.data)
+        && areImmutableFieldsUnchanged(['id', 'code', 'hostUid', 'createdAt'])
+        && (
+          (
+            (isAdmin() || resource.data.get('hostUid', '') == request.auth.uid)
+            && areImmutableFieldsUnchanged(['peers', 'peerUids', 'lastLeaveIdx'])
+          )
+          || isPeerJoiningRoom()
+          || isPeerLeavingRoom()
+        );
+      allow delete: if isAdmin()
+        || (
+          isAuthenticated()
+          && resource != null
+          && (
+            resource.data.get('hostUid', '') == request.auth.uid
+            || resource.data.get('peerUids', []) == [request.auth.uid]
+          )
+        );
+    }
+
+    // 7. Open Public-Lobby Study Room Chat Messages (sf_room_messages/{msgId})
+    function isValidRoomMessage(d) {
+      return hasRequiredFields(d, ['id', 'roomId', 'sender', 'senderUid', 'text', 'time', 'createdAt'])
+        && hasOnlyAllowedFields(d, ['id', 'roomId', 'sender', 'senderUid', 'text', 'time', 'createdAt'])
+        && isBoundedString(d.id, 1, 128)
+        && isBoundedString(d.roomId, 1, 128)
+        && isBoundedString(d.sender, 1, 60)
+        && isBoundedString(d.senderUid, 1, 128)
+        && isBoundedString(d.text, 1, 1000)
+        && isBoundedString(d.time, 1, 40)
+        && isValidTimestampNum(d.createdAt);
     }
 
     match /sf_room_messages/{msgId} {
-      allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isSoleAdmin();
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated()
+        && isValidRoomMessage(request.resource.data)
+        && request.resource.data.id == msgId
+        && request.resource.data.senderUid == request.auth.uid
+        && exists(/databases/$(database)/documents/sf_rooms/$(request.resource.data.roomId))
+        && request.auth.uid in get(/databases/$(database)/documents/sf_rooms/$(request.resource.data.roomId)).data.get('peerUids', []);
+      allow update: if false;
+      allow delete: if isAdmin() || (isAuthenticated() && resource != null && resource.data.get('senderUid', '') == request.auth.uid);
+    }
+
+    // 8. Moderated Shared Exam Repository (sf_exams/{examId})
+    function isValidExam(d) {
+      return hasRequiredFields(d, ['id', 'title', 'subject', 'uploader', 'uploaderUid', 'date', 'downloads', 'downloadedBy', 'status', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(d, [
+          'id', 'title', 'subject', 'uploader', 'uploaderUid', 'date',
+          'downloads', 'downloadedBy', 'status', 'fileName', 'fileType',
+          'fileSize', 'cloudDataUrl', 'createdAt', 'updatedAt'
+        ])
+        && isBoundedString(d.id, 1, 128)
+        && isBoundedString(d.title, 1, 160)
+        && isBoundedString(d.subject, 1, 80)
+        && isBoundedString(d.uploader, 1, 60)
+        && isBoundedString(d.uploaderUid, 1, 128)
+        && isBoundedString(d.date, 1, 40)
+        && d.downloads is int && d.downloads >= 0 && d.downloads <= 10000000
+        && d.downloadedBy is list && d.downloadedBy.size() <= 2000
+        && d.downloadedBy.toSet().size() == d.downloadedBy.size()
+        && (d.status == 'approved' || d.status == 'pending')
+        && isOptionalBoundedString(d, 'fileName', 200)
+        && isOptionalBoundedString(d, 'fileType', 120)
+        && isOptionalNonNegNumber(d, 'fileSize', 200000000)
+        && isOptionalBoundedString(d, 'cloudDataUrl', 950000)
+        && isValidTimestampNum(d.createdAt)
+        && isValidTimestampNum(d.updatedAt);
+    }
+
+    function isPeerIncrementingExamDownload() {
+      return resource.data.get('status', '') == 'approved'
+        && request.auth.uid != resource.data.get('uploaderUid', '')
+        && isBoundedString(request.auth.uid, 1, 128)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloads', 'downloadedBy'])
+        && !(request.auth.uid in resource.data.get('downloadedBy', []))
+        && request.resource.data.downloadedBy.size() == resource.data.get('downloadedBy', []).size() + 1
+        && request.resource.data.downloadedBy.toSet() == resource.data.get('downloadedBy', []).toSet().union([request.auth.uid].toSet())
+        && request.resource.data.downloads == resource.data.get('downloads', 0) + 1;
     }
 
     match /sf_exams/{examId} {
-      allow read: if true;
-      allow create, update: if isSignedIn();
-      allow delete: if isSoleAdmin();
+      allow get: if isAdmin()
+        || (
+          isAuthenticated()
+          && resource != null
+          && (
+            resource.data.get('status', '') == 'approved'
+            || resource.data.get('uploaderUid', '') == request.auth.uid
+          )
+        );
+      allow list: if isAdmin()
+        || (
+          isAuthenticated()
+          && (
+            resource.data.status == 'approved'
+            || resource.data.uploaderUid == request.auth.uid
+          )
+        );
+      allow create: if isAuthenticated()
+        && isValidExam(request.resource.data)
+        && request.resource.data.id == examId
+        && request.resource.data.uploaderUid == request.auth.uid
+        && request.resource.data.downloads == 0
+        && request.resource.data.downloadedBy.size() == 0
+        && request.resource.data.status == 'approved';
+      allow update: if (
+          isAdmin()
+          && isValidExam(request.resource.data)
+          && areImmutableFieldsUnchanged(['id', 'uploaderUid', 'downloads', 'downloadedBy', 'createdAt'])
+        ) || (
+          isAuthenticated()
+          && resource.data.get('uploaderUid', '') == request.auth.uid
+          && isValidExam(request.resource.data)
+          && areImmutableFieldsUnchanged(['id', 'uploaderUid', 'downloads', 'downloadedBy', 'status', 'createdAt'])
+        ) || (
+          isAuthenticated()
+          && isValidExam(request.resource.data)
+          && isPeerIncrementingExamDownload()
+        );
+      allow delete: if isAdmin() || (isAuthenticated() && resource != null && resource.data.get('uploaderUid', '') == request.auth.uid);
+    }
+
+    // 9. Private 1-on-1 Direct Messages (sf_dm_messages/{msgId})
+    function isValidCanonicalDMPairId(pairId, u0, u1) {
+      let l0 = u0.lower();
+      let l1 = u1.lower();
+      return (l0 <= l1 && pairId == l0 + '__' + l1)
+        || (l1 < l0 && pairId == l1 + '__' + l0);
+    }
+
+    function isValidDMMessage(d) {
+      return hasRequiredFields(d, ['id', 'pairId', 'senderUid', 'senderName', 'toUid', 'participantUids', 'text', 'time', 'createdAt'])
+        && hasOnlyAllowedFields(d, [
+          'id', 'pairId', 'senderUid', 'senderName', 'toUid', 'participantUids',
+          'text', 'time', 'inviteRoomId', 'inviteRoomName', 'inviteRoomCode', 'createdAt'
+        ])
+        && isBoundedString(d.id, 1, 128)
+        && isBoundedString(d.pairId, 3, 260)
+        && isBoundedString(d.senderUid, 1, 128)
+        && isBoundedString(d.senderName, 1, 60)
+        && isBoundedString(d.toUid, 1, 128)
+        && d.participantUids is list
+        && d.participantUids.size() == 2
+        && isBoundedString(d.participantUids[0], 1, 128)
+        && isBoundedString(d.participantUids[1], 1, 128)
+        && d.participantUids[0] < d.participantUids[1]
+        && isValidCanonicalDMPairId(d.pairId, d.participantUids[0], d.participantUids[1])
+        && isBoundedString(d.text, 1, 2000)
+        && isBoundedString(d.time, 1, 40)
+        && isOptionalBoundedString(d, 'inviteRoomId', 128)
+        && isOptionalBoundedString(d, 'inviteRoomName', 100)
+        && isOptionalBoundedString(d, 'inviteRoomCode', 20)
+        && isValidTimestampNum(d.createdAt);
+    }
+
+    match /sf_dm_messages/{msgId} {
+      allow get: if isAuthenticated() && resource != null && request.auth.uid in resource.data.get('participantUids', []);
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.participantUids;
+      allow create: if isAuthenticated()
+        && isValidDMMessage(request.resource.data)
+        && request.resource.data.id == msgId
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.auth.uid in request.resource.data.participantUids
+        && request.resource.data.toUid in request.resource.data.participantUids;
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource != null && resource.data.get('senderUid', '') == request.auth.uid;
+    }
+
+    // 10. Private Canonical Friendship Edges (sf_friendships/{pairId})
+    function isValidFriendship(d) {
+      return hasRequiredFields(d, ['id', 'userUids', 'createdByUid', 'createdAt'])
+        && hasOnlyAllowedFields(d, ['id', 'userUids', 'createdByUid', 'createdAt'])
+        && isBoundedString(d.id, 3, 260)
+        && d.userUids is list
+        && d.userUids.size() == 2
+        && isBoundedString(d.userUids[0], 1, 128)
+        && isBoundedString(d.userUids[1], 1, 128)
+        && d.userUids[0] < d.userUids[1]
+        && d.id == d.userUids[0] + '__' + d.userUids[1]
+        && isBoundedString(d.createdByUid, 1, 128)
+        && isValidTimestampNum(d.createdAt);
     }
 
     match /sf_friendships/{pairId} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow get: if isAuthenticated() && (
+        (resource != null && request.auth.uid in resource.data.get('userUids', []))
+        || (resource == null && pairId.split('__').size() == 2 && request.auth.uid in pairId.split('__'))
+      );
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.userUids;
+      allow create: if isAuthenticated()
+        && isValidFriendship(request.resource.data)
+        && request.resource.data.id == pairId
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.auth.uid in request.resource.data.userUids;
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource != null && request.auth.uid in resource.data.get('userUids', []);
+    }
+
+    // 11. Private Cheers, Study Nudges & Admin Support Messages (sf_nudges/{nudgeId})
+    function isValidNudge(d) {
+      return hasRequiredFields(d, ['id', 'fromUid', 'fromName', 'toUid', 'type', 'message', 'createdAt'])
+        && hasOnlyAllowedFields(d, ['id', 'fromUid', 'fromName', 'toUid', 'type', 'message', 'createdAt'])
+        && isBoundedString(d.id, 1, 128)
+        && isBoundedString(d.fromUid, 1, 128)
+        && isBoundedString(d.fromName, 1, 60)
+        && isBoundedString(d.toUid, 1, 128)
+        && (d.type == 'cheer' || d.type == 'nudge')
+        && isBoundedString(d.message, 1, 1000)
+        && isValidTimestampNum(d.createdAt);
     }
 
     match /sf_nudges/{nudgeId} {
-      allow read, create: if isSignedIn();
-      allow delete: if isSoleAdmin();
+      allow get: if isAdmin()
+        || (isAuthenticated() && resource != null && (resource.data.get('toUid', '') == request.auth.uid || resource.data.get('fromUid', '') == request.auth.uid));
+      allow list: if isAdmin()
+        || (isAuthenticated() && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid));
+      allow create: if isAuthenticated()
+        && isValidNudge(request.resource.data)
+        && request.resource.data.id == nudgeId
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin()
+        || (isAuthenticated() && resource != null && (resource.data.get('toUid', '') == request.auth.uid || resource.data.get('fromUid', '') == request.auth.uid));
+    }
+
+    // 12. Private 2-Player 7-Day Study Challenges (sf_challenges/{challengeId})
+    function isValidChallengeBaselines(baselines, u0, u1) {
+      let k0 = u0.lower();
+      let k1 = u1.lower();
+      return baselines is map
+        && baselines.keys().size() == 2
+        && baselines.keys().hasAll([k0, k1])
+        && baselines[k0] is number && baselines[k0] >= 0 && baselines[k0] <= 100000000
+        && baselines[k1] is number && baselines[k1] >= 0 && baselines[k1] <= 100000000;
+    }
+
+    function isValidChallenge(d) {
+      return hasRequiredFields(d, ['id', 'mode', 'targetMins', 'participantUids', 'baselines', 'claimedByUids', 'createdByUid', 'createdAt', 'endsAt'])
+        && hasOnlyAllowedFields(d, ['id', 'mode', 'targetMins', 'participantUids', 'baselines', 'claimedByUids', 'createdByUid', 'createdAt', 'endsAt'])
+        && isBoundedString(d.id, 1, 128)
+        && (d.mode == 'coop' || d.mode == 'versus')
+        && d.targetMins is number && d.targetMins >= 60 && d.targetMins <= 10080
+        && d.participantUids is list
+        && d.participantUids.size() == 2
+        && isBoundedString(d.participantUids[0], 1, 128)
+        && isBoundedString(d.participantUids[1], 1, 128)
+        && d.participantUids[0] < d.participantUids[1]
+        && isValidChallengeBaselines(d.baselines, d.participantUids[0], d.participantUids[1])
+        && d.claimedByUids is list && d.claimedByUids.size() <= 2
+        && d.claimedByUids.toSet().size() == d.claimedByUids.size()
+        && d.participantUids.hasAll(d.claimedByUids)
+        && isBoundedString(d.createdByUid, 1, 128)
+        && isValidTimestampNum(d.createdAt)
+        && isValidTimestampNum(d.endsAt)
+        && d.endsAt > d.createdAt;
     }
 
     match /sf_challenges/{challengeId} {
-      allow read, write: if isSignedIn();
+      allow get: if isAuthenticated() && resource != null && request.auth.uid in resource.data.get('participantUids', []);
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.participantUids;
+      allow create: if isAuthenticated()
+        && isValidChallenge(request.resource.data)
+        && request.resource.data.id == challengeId
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.auth.uid in request.resource.data.participantUids
+        && request.resource.data.claimedByUids.size() == 0
+        && exists(/databases/$(database)/documents/sf_friendships/$(request.resource.data.participantUids[0] + '__' + request.resource.data.participantUids[1]));
+      allow update: if isAuthenticated()
+        && request.auth.uid in resource.data.get('participantUids', [])
+        && isValidChallenge(request.resource.data)
+        && areImmutableFieldsUnchanged(['id', 'mode', 'targetMins', 'participantUids', 'baselines', 'createdByUid', 'createdAt', 'endsAt'])
+        && !(request.auth.uid in resource.data.get('claimedByUids', []))
+        && request.resource.data.claimedByUids.size() == resource.data.get('claimedByUids', []).size() + 1
+        && request.resource.data.claimedByUids.toSet() == resource.data.get('claimedByUids', []).toSet().union([request.auth.uid].toSet());
+      allow delete: if isAuthenticated() && resource != null && request.auth.uid in resource.data.get('participantUids', []);
     }
   }
 }

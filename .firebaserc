@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "studyflow-e2df4",
+    "production": "studyflow-e2df4"
+  }
+}
