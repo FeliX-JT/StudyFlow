@@ -1244,13 +1244,28 @@ main {
 }
 
 
-/* === Turn 10: Clean Editorial Hero Card (Human-Crafted Minimal Style, 0 Gradients, 0 Grid) === */
+/* === Clean Editorial Hero Card + True 3/4 Cozy Room Corner Backdrop === */
+:root {
+  --room-curtain: #3a2f2d;
+  --room-curtain-sh: #2d2422;
+  --room-rug: #2e2725;
+  --room-rug-inner: #362e2c;
+  --room-accent-book: #d88ca8;
+}
+:root[data-mode="light"] {
+  --room-curtain: #f7dce5;
+  --room-curtain-sh: #eec2d1;
+  --room-rug: #f9e6ec;
+  --room-rug-inner: #fdf3f6;
+  --room-accent-book: #f3b8c8;
+}
+
 #dash-hero-card {
   background: var(--surface) !important;
   color: var(--tx) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 22px !important;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03) !important;
+  border: 1px solid var(--border-strong) !important;
+  border-radius: 26px !important;
+  box-shadow: var(--shadow-card) !important;
   position: relative;
   overflow: hidden;
   padding: 26px 28px !important;
@@ -1262,31 +1277,68 @@ main {
   color: var(--tx2) !important;
 }
 #dash-hero-card .hero-track {
-  background: var(--surface2) !important;
+  background: rgba(107, 83, 68, 0.11) !important;
+  border: 1px solid rgba(107, 83, 68, 0.18) !important;
+}
+html:not([data-mode="light"]) #dash-hero-card .hero-track {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
 }
 #dash-hero-card .hero-fill {
   background: var(--accent) !important;
 }
 #dash-hero-card .hero-btn {
-  background: #18181b !important;
-  color: #ffffff !important;
-  border: none !important;
+  background: #3b2f28 !important;
+  color: #fffaf4 !important;
+  border: 1px solid #2d231e !important;
+  box-shadow: 0 2px 0 rgba(45, 35, 30, 0.22) !important;
 }
 #dash-hero-card .hero-btn:hover {
-  background: #27272a !important;
+  background: #2c221d !important;
+  transform: translateY(-1px);
 }
 html:not([data-mode="light"]) #dash-hero-card .hero-btn {
   background: var(--accent) !important;
   color: var(--accent-ink) !important;
+  border-color: transparent !important;
+  box-shadow: var(--shadow-btn) !important;
 }
 .sf-hero-link {
-  color: var(--tx2) !important;
+  background: rgba(255, 252, 247, 0.82) !important;
+  color: var(--tx) !important;
+  border: 1px solid rgba(107, 83, 68, 0.2) !important;
+  box-shadow: 0 1px 0 rgba(107, 83, 68, 0.06) !important;
 }
 .sf-hero-link:hover {
+  background: var(--surface2) !important;
+  border-color: var(--accent-border) !important;
+  transform: translateY(-1px);
+}
+html:not([data-mode="light"]) .sf-hero-link {
+  background: rgba(39, 36, 33, 0.78) !important;
   color: var(--tx) !important;
+  border-color: var(--border-strong) !important;
+}
+html:not([data-mode="light"]) .sf-hero-link:hover {
+  background: var(--surface3) !important;
+  border-color: var(--accent-border) !important;
 }
 
-/* Calm editorial greeting fade-in (no cheesy bounce/cursor/wave) */
+/* Crisp readability backing for hero pills over the 3/4 wall */
+#dash-hero-card .sf-peptalk-pill {
+  background: rgba(255, 252, 246, 0.88) !important;
+  border: 1px solid rgba(107, 83, 68, 0.16) !important;
+}
+html:not([data-mode="light"]) #dash-hero-card .sf-peptalk-pill {
+  background: rgba(39, 36, 33, 0.86) !important;
+  border-color: var(--border-strong) !important;
+}
+#dash-hero-card .sf-exam-pill {
+  background: var(--accent-soft) !important;
+  border: 1px solid var(--accent-border) !important;
+}
+
+/* Calm editorial greeting fade-in */
 .sf-editorial-greeting {
   display: block !important;
 }
@@ -1298,7 +1350,7 @@ html:not([data-mode="light"]) #dash-hero-card .hero-btn {
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Clean grounded stage for the 10-frame animated studying puppy (no harsh drop shadow) */
+/* Grounded stage for Nibby in the 3/4 corner */
 .sf-puppy-stage {
   filter: none !important;
   background: transparent !important;
@@ -1306,7 +1358,7 @@ html:not([data-mode="light"]) #dash-hero-card .hero-btn {
   padding: 10px 12px 6px;
 }
 
-/* === Full-Card Realistic Cozy Study Room Backdrop (Nibby Ink & Palette, 0 Gradients) === */
+/* === Full-Card 3/4 Perspective Cozy Study Room Corner (Nibby Ink & Palette) === */
 #sf-hero-scene {
   position: absolute;
   inset: 0;
@@ -1325,100 +1377,103 @@ html:not([data-mode="light"]) #dash-hero-card .hero-btn {
 html:not([data-mode="light"]) #sf-hero-scene .sf-scene-night { opacity: 1; }
 html:not([data-mode="light"]) #sf-hero-scene .sf-scene-day   { opacity: 0; }
 
-/* Nibby-Matched Storybook Ink & Flat Matte Palette (Light Mode) */
-#sf-hero-scene .sf-ink        { stroke: #6b5344; stroke-linecap: round; stroke-linejoin: round; }
-#sf-hero-scene .sf-ink-soft   { stroke: #8a7060; stroke-linecap: round; stroke-linejoin: round; }
-#sf-hero-scene .sf-wall-top   { fill: #fffdf9; }
-#sf-hero-scene .sf-wainscot   { fill: #f9f3ea; }
-#sf-hero-scene .sf-floor      { fill: #f4e8d8; }
-#sf-hero-scene .sf-rug        { fill: #f9e6ec; }
-#sf-hero-scene .sf-rug-inner  { fill: #fdf3f6; }
-#sf-hero-scene .sf-wood       { fill: #ecd3ae; }
-#sf-hero-scene .sf-wood-dark  { fill: #dfb98a; }
-#sf-hero-scene .sf-curtain    { fill: #f7dce5; }
-#sf-hero-scene .sf-curtain-sh { fill: #eec2d1; }
-#sf-hero-scene .sf-sage       { fill: #b8d8be; }
-#sf-hero-scene .sf-sage-dark  { fill: #98bfa0; }
-#sf-hero-scene .sf-gold       { fill: #f0cc7c; }
-#sf-hero-scene .sf-blush      { fill: #f3b8c8; }
-#sf-hero-scene .sf-slate      { fill: #8fa3bc; }
-#sf-hero-scene .sf-cloud      { fill: #fffdf9; }
-#sf-hero-scene .sf-sunbeam    { fill: #fff6dc; opacity: 0.46; }
-#sf-hero-scene .sf-mote       { fill: #f3c872; opacity: 0.52; }
-#sf-hero-scene .sf-lamp-shade { fill: #f6e2c3; }
-#sf-hero-scene .sf-lamp-glow  { fill: #fef0c7; opacity: 0.28; }
+/* Nibby-Matched Storybook Ink & Warm 3D Corner Shading (Light Mode) */
+#sf-hero-scene .sf-ink         { stroke: #6b5344; stroke-linecap: round; stroke-linejoin: round; }
+#sf-hero-scene .sf-ink-soft    { stroke: #8a7060; stroke-linecap: round; stroke-linejoin: round; }
+#sf-hero-scene .sf-wall-left   { fill: #fbf5ec; }
+#sf-hero-scene .sf-wall-right  { fill: #f2e8da; }
+#sf-hero-scene .sf-wainscot-l  { fill: #f4ebde; }
+#sf-hero-scene .sf-wainscot-r  { fill: #eadecd; }
+#sf-hero-scene .sf-baseboard-l { fill: #eadbc6; }
+#sf-hero-scene .sf-baseboard-r { fill: #dfcBB2; }
+#sf-hero-scene .sf-floor       { fill: #efe0cb; }
+#sf-hero-scene .sf-rug         { fill: var(--room-rug); }
+#sf-hero-scene .sf-rug-inner   { fill: var(--room-rug-inner); }
+#sf-hero-scene .sf-wood        { fill: #e9cfa8; }
+#sf-hero-scene .sf-wood-dark   { fill: #d7b180; }
+#sf-hero-scene .sf-curtain     { fill: var(--room-curtain); }
+#sf-hero-scene .sf-curtain-sh  { fill: var(--room-curtain-sh); }
+#sf-hero-scene .sf-sage        { fill: #b8d8be; }
+#sf-hero-scene .sf-sage-dark   { fill: #98bfa0; }
+#sf-hero-scene .sf-gold        { fill: #f0cc7c; }
+#sf-hero-scene .sf-blush       { fill: var(--room-accent-book); }
+#sf-hero-scene .sf-slate       { fill: #8fa3bc; }
+#sf-hero-scene .sf-cloud       { fill: #fffdf9; }
+#sf-hero-scene .sf-sunbeam     { fill: #fff7dd; opacity: 0.52; }
+#sf-hero-scene .sf-mote        { fill: #eab95c; opacity: 0.55; }
+#sf-hero-scene .sf-lamp-shade  { fill: #f6e2c3; }
+#sf-hero-scene .sf-lamp-glow   { fill: #fef0c7; opacity: 0.28; }
+#sf-hero-scene .sf-frame-mat   { fill: #fffcf7; }
 
-/* Cozy Starry Night Palette (Dark Mode) */
-html:not([data-mode="light"]) #sf-hero-scene .sf-ink        { stroke: #9aa6c8; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-ink-soft   { stroke: #6f7b9e; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-wall-top   { fill: #181c2c; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-wainscot   { fill: #1d2236; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-floor      { fill: #232940; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-rug        { fill: #2d2840; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-rug-inner  { fill: #352f4c; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-wood       { fill: #3c3a52; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-wood-dark  { fill: #2f2d43; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-curtain    { fill: #383354; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-curtain-sh { fill: #2d2945; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-sage       { fill: #4a7868; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-sage-dark  { fill: #3a6054; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-gold       { fill: #d8b266; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-blush      { fill: #b06c85; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-slate      { fill: #526487; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-cloud      { fill: #2e3656; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-sunbeam    { fill: #fde68a; opacity: 0.06; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-mote       { fill: #fde68a; opacity: 0.45; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-lamp-shade { fill: #43405c; }
-html:not([data-mode="light"]) #sf-hero-scene .sf-lamp-glow  { fill: #fde68a; opacity: 0.14; }
+/* Cozy Late-Night Study Desk Palette (Dark Mode — Warm Charcoal/Espresso, Zero Purple) */
+html:not([data-mode="light"]) #sf-hero-scene .sf-ink         { stroke: #8f8479; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-ink-soft    { stroke: #6e655c; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-wall-left   { fill: #1c1a18; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-wall-right  { fill: #171513; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-wainscot-l  { fill: #221f1c; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-wainscot-r  { fill: #1b1916; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-baseboard-l { fill: #2a2622; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-baseboard-r { fill: #231f1c; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-floor       { fill: #26221e; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-wood        { fill: #463b32; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-wood-dark   { fill: #362d26; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-sage        { fill: #4c7763; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-sage-dark   { fill: #3b5f4e; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-gold        { fill: #d8b266; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-slate       { fill: #5c6e85; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-cloud       { fill: #2b3248; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-sunbeam     { fill: #fde68a; opacity: 0.05; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-mote        { fill: #fde68a; opacity: 0.42; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-lamp-shade  { fill: #4e4237; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-lamp-glow   { fill: #fde68a; opacity: 0.16; }
+html:not([data-mode="light"]) #sf-hero-scene .sf-frame-mat   { fill: #272320; }
 
-/* Smooth Low-CPU Realistic Animations */
+/* Smooth Low-CPU Animations (Strictly on inner wrapper <g> so SVG translate() is never overwritten!) */
 @keyframes sfCloudDriftA {
-  0%   { transform: translateX(-26px); }
-  50%  { transform: translateX(26px); }
-  100% { transform: translateX(-26px); }
+  0%, 100% { transform: translateX(-18px); }
+  50%      { transform: translateX(18px); }
 }
 @keyframes sfCloudDriftB {
-  0%   { transform: translateX(20px); }
-  50%  { transform: translateX(-22px); }
-  100% { transform: translateX(20px); }
+  0%, 100% { transform: translateX(16px); }
+  50%      { transform: translateX(-18px); }
 }
 @keyframes sfSunBreathe {
-  0%, 100% { transform: scale(1) rotate(0deg); }
-  50%      { transform: scale(1.05) rotate(12deg); }
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.06); }
 }
 @keyframes sfMoonRock {
-  0%, 100% { transform: rotate(-5deg) translateY(0px); }
-  50%      { transform: rotate(5deg) translateY(-2px); }
+  0%, 100% { transform: rotate(-4deg); }
+  50%      { transform: rotate(4deg); }
 }
 @keyframes sfStarTwinkle {
-  0%, 100% { opacity: 0.28; transform: scale(0.84); }
-  50%      { opacity: 0.95; transform: scale(1.15); }
+  0%, 100% { opacity: 0.3; transform: scale(0.86); }
+  50%      { opacity: 0.96; transform: scale(1.14); }
 }
 @keyframes sfLeafSway {
-  0%, 100% { transform: rotate(-3deg); }
-  50%      { transform: rotate(3.5deg); }
+  0%, 100% { transform: rotate(-2.8deg); }
+  50%      { transform: rotate(3.2deg); }
 }
 @keyframes sfCurtainBreeze {
   0%, 100% { transform: skewX(0deg); }
-  50%      { transform: skewX(1.6deg); }
+  50%      { transform: skewX(1.4deg); }
 }
 @keyframes sfLampSway {
-  0%, 100% { transform: rotate(-1.2deg); }
-  50%      { transform: rotate(1.2deg); }
+  0%, 100% { transform: rotate(-1.1deg); }
+  50%      { transform: rotate(1.1deg); }
 }
 @keyframes sfMoteDrift {
-  0%, 100% { transform: translate(0px, 0px); opacity: 0.18; }
-  50%      { transform: translate(-10px, -12px); opacity: 0.65; }
+  0%, 100% { transform: translate(0px, 0px); opacity: 0.2; }
+  50%      { transform: translate(-8px, -10px); opacity: 0.65; }
 }
 @keyframes sfFocusRise {
   0%   { transform: translateY(8px) scale(0.75); opacity: 0; }
   35%  { opacity: 0.88; }
-  100% { transform: translateY(-26px) scale(1.12); opacity: 0; }
+  100% { transform: translateY(-24px) scale(1.1); opacity: 0; }
 }
 
 .sf-anim-cloud-a   { animation: sfCloudDriftA 24s ease-in-out infinite; }
 .sf-anim-cloud-b   { animation: sfCloudDriftB 30s ease-in-out infinite; }
-.sf-anim-sun       { transform-box: fill-box; transform-origin: center; animation: sfSunBreathe 14s ease-in-out infinite; }
+.sf-anim-sun       { transform-box: fill-box; transform-origin: center; animation: sfSunBreathe 12s ease-in-out infinite; }
 .sf-anim-moon      { transform-box: fill-box; transform-origin: center; animation: sfMoonRock 8s ease-in-out infinite; }
 .sf-anim-star-1    { transform-box: fill-box; transform-origin: center; animation: sfStarTwinkle 3.4s ease-in-out infinite; }
 .sf-anim-star-2    { transform-box: fill-box; transform-origin: center; animation: sfStarTwinkle 4.5s ease-in-out 1.1s infinite; }
@@ -1443,12 +1498,12 @@ html:not([data-mode="light"]) #sf-hero-scene .sf-lamp-glow  { fill: #fde68a; opa
 }
 @media (max-width: 639px) {
   #dash-hero-card {
-    padding: 20px !important;
-    gap: 18px !important;
+    padding: 20px 18px !important;
+    gap: 14px !important;
   }
   .sf-puppy-stage {
     width: 100% !important;
-    max-width: 240px !important;
+    max-width: 210px !important;
     margin: 0 auto !important;
   }
 }
@@ -2335,23 +2390,23 @@ body:has(#auth-screen:not(.hidden)) #sf-floating-timer-pill {
    Warm Cream Paper + Sepia Ink + Soft Sakura & Sage Accents
    ========================================================================== */
 :root {
-  --bg: #17151c;
-  --surface: #201d27;
-  --surface2: #292532;
-  --surface3: #332e3e;
-  --border: #353042;
-  --border-strong: #474159;
-  --tx: #f6f2f0;
-  --tx2: #b9b0bc;
-  --tx3: #8a8090;
+  --bg: #151311;
+  --surface: #1e1b18;
+  --surface2: #272320;
+  --surface3: #312c28;
+  --border: #36302b;
+  --border-strong: #4a423b;
+  --tx: #f7f3ee;
+  --tx2: #bfb5aa;
+  --tx3: #8d8277;
   --accent: #f49ec0;
   --accent-hover: #f7b2cd;
-  --accent-ink: #221620;
+  --accent-ink: #2b221d;
   --accent-soft: rgba(244, 158, 192, 0.14);
   --accent-border: rgba(244, 158, 192, 0.34);
-  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.24);
-  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.52);
-  --shadow-btn: 0 2px 0 rgba(0, 0, 0, 0.22);
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.26);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.54);
+  --shadow-btn: 0 2px 0 rgba(0, 0, 0, 0.24);
 }
 
 :root[data-mode="light"] {
@@ -2549,6 +2604,118 @@ nav.fixed.bottom-0 {
 [id^="sf-"][id$="-modal"]:not(.hidden) > div {
   animation: sfModalPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
   box-shadow: var(--shadow-modal) !important;
+}
+
+/* ==========================================================================
+   App-Wide Cozy Storybook Card, Modal & Button Tone Harmonization
+   ========================================================================== */
+#main-app > div > main,
+main.bg-slate-50\/50 {
+  background-color: var(--bg) !important;
+}
+
+#modal-box {
+  background: var(--surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--tx) !important;
+  border-radius: 26px !important;
+  box-shadow: var(--shadow-modal) !important;
+}
+
+/* Unify Legacy White Cards Across Study Rooms, Finance, Repository, Timer, Planner, Kanban & Flashcards */
+#main-app .tab-content .bg-white.rounded-3xl {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--tx) !important;
+  border-radius: 26px !important;
+  box-shadow: var(--shadow-card) !important;
+}
+#main-app .tab-content .bg-white.rounded-2xl {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  color: var(--tx) !important;
+  box-shadow: var(--shadow-card) !important;
+}
+
+/* Warm Nibby Sepia Primary Buttons Instead of Cold Pitch-Black Slate-900 */
+#main-app button.bg-slate-900,
+#modal-box button.bg-slate-900 {
+  background: #3b2f28 !important;
+  color: #fffaf4 !important;
+  border: 1px solid #2d231e !important;
+  box-shadow: 0 2px 0 rgba(45, 35, 30, 0.2) !important;
+}
+#main-app button.bg-slate-900:hover,
+#modal-box button.bg-slate-900:hover {
+  background: #2c221d !important;
+}
+html:not([data-mode="light"]) #main-app button.bg-slate-900,
+html:not([data-mode="light"]) #modal-box button.bg-slate-900 {
+  background: var(--accent) !important;
+  color: var(--accent-ink) !important;
+  border-color: transparent !important;
+  box-shadow: var(--shadow-btn) !important;
+}
+
+/* Harmonize Legacy Purple/Indigo Badges & Planner Headers into Warm Storybook Palette */
+#content-repository .bg-purple-50 {
+  background: var(--accent-soft) !important;
+  color: var(--tx) !important;
+  border: 1px solid var(--accent-border) !important;
+}
+#content-netsatplanner header.bg-indigo-600 {
+  background: #3b2f28 !important;
+  color: #fffaf4 !important;
+}
+html:not([data-mode="light"]) #content-netsatplanner header.bg-indigo-600 {
+  background: var(--surface3) !important;
+  color: var(--tx) !important;
+  border-bottom: 1px solid var(--accent-border) !important;
+}
+#content-netsatplanner header.bg-indigo-600 .text-indigo-100 {
+  color: rgba(255, 250, 244, 0.76) !important;
+}
+#content-netsatplanner .border-indigo-300 {
+  border-color: var(--accent-border) !important;
+}
+#content-netsatplanner .ring-indigo-100 {
+  --tw-ring-color: var(--accent-soft) !important;
+}
+#content-netsatplanner .bg-violet-50,
+#content-netsatplanner .bg-indigo-50\/50 {
+  background: var(--surface2) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--tx) !important;
+}
+
+/* Warm Dark-Mode Surface & Text Adaptation for Legacy Utility Classes */
+html:not([data-mode="light"]) #main-app .bg-slate-50,
+html:not([data-mode="light"]) #main-app .bg-slate-100,
+html:not([data-mode="light"]) #modal-box .bg-slate-50,
+html:not([data-mode="light"]) #modal-box .bg-slate-100 {
+  background-color: var(--surface2) !important;
+  border-color: var(--border) !important;
+  color: var(--tx) !important;
+}
+html:not([data-mode="light"]) #main-app .text-slate-800,
+html:not([data-mode="light"]) #main-app .text-slate-700,
+html:not([data-mode="light"]) #main-app .text-slate-900,
+html:not([data-mode="light"]) #modal-box .text-slate-800,
+html:not([data-mode="light"]) #modal-box .text-slate-700 {
+  color: var(--tx) !important;
+}
+html:not([data-mode="light"]) #main-app .text-slate-600,
+html:not([data-mode="light"]) #main-app .text-slate-500,
+html:not([data-mode="light"]) #modal-box .text-slate-600,
+html:not([data-mode="light"]) #modal-box .text-slate-500 {
+  color: var(--tx2) !important;
+}
+html:not([data-mode="light"]) #main-app .border-slate-100,
+html:not([data-mode="light"]) #main-app .border-slate-200,
+html:not([data-mode="light"]) #main-app .border-slate-200\/80,
+html:not([data-mode="light"]) #modal-box .border-slate-100,
+html:not([data-mode="light"]) #modal-box .border-slate-200 {
+  border-color: var(--border) !important;
 }
 
 /* Admin Dashboard Flat-Matte Harmonization in Light Mode */
@@ -3039,163 +3206,205 @@ nav.fixed.bottom-0 {
                     <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
                         <!-- Flat Pastel Stationery Hero Card -->
                         <div id="dash-hero-card" class="xl:col-span-2 p-6 lg:p-7 flex flex-col sm:flex-row items-center justify-between gap-6">
-                            <!-- Full-Card Realistic Cozy Study Room Backdrop (Nibby Ink & Palette, 0 Gradients) -->
+                            <!-- Full-Card True 3/4 Perspective Cozy Study Room Corner (Nibby Ink & Palette, 0 Gradients) -->
                             <div id="sf-hero-scene" aria-hidden="true">
-                                <svg viewBox="0 0 1100 320" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-                                    <!-- 1. Study Room Wall, Realistic Waist-Height Wainscoting & Wooden Floor -->
-                                    <rect class="sf-wall-top" x="0" y="0" width="1100" height="320"/>
-                                    <!-- Subtle Lower Wall Wainscoting (y=198..244) -->
-                                    <rect class="sf-wainscot" x="0" y="198" width="1100" height="46" opacity="0.72"/>
-                                    <line class="sf-ink-soft" x1="0" y1="198" x2="1100" y2="198" stroke-width="1.6" opacity="0.22"/>
-                                    <line class="sf-ink-soft" x1="0" y1="203" x2="1100" y2="203" stroke-width="1" opacity="0.12"/>
-                                    <!-- Warm Wooden Floor (y=244..320 — Nibby's entire desk & chair sit solidly ON this floor!) -->
-                                    <rect class="sf-floor" x="0" y="244" width="1100" height="76" opacity="0.82"/>
-                                    <line class="sf-ink-soft" x1="0" y1="244" x2="1100" y2="244" stroke-width="1.8" opacity="0.28"/>
-                                    <!-- Perspective Floorboard Lines -->
-                                    <g class="sf-ink-soft" stroke-width="1.2" opacity="0.16">
-                                        <line x1="160" y1="244" x2="120" y2="320"/>
-                                        <line x1="380" y1="244" x2="355" y2="320"/>
-                                        <line x1="600" y1="244" x2="590" y2="320"/>
-                                        <line x1="820" y1="244" x2="835" y2="320"/>
-                                        <line x1="1020" y1="244" x2="1055" y2="320"/>
+                                <svg viewBox="0 0 1100 320" preserveAspectRatio="xMaxYMid slice" xmlns="http://www.w3.org/2000/svg">
+                                    <defs>
+                                        <clipPath id="sf-hero-win-clip">
+                                            <polygon points="703,66 825,36.7 825,123.7 703,153"/>
+                                        </clipPath>
+                                    </defs>
+
+                                    <!-- 1. True 3/4 Room Corner Architecture (Left Wall slope -0.24, Right Wall slope +0.30, Corner at x=892, y=184) -->
+                                    <!-- Serene uncluttered Left Wall behind text/buttons + Shaded Right Wall for crisp 90° corner depth -->
+                                    <polygon class="sf-wall-left" points="0,0 892,0 892,184 325,320 0,320"/>
+                                    <polygon class="sf-wall-right" points="892,0 1100,0 1100,246.4 892,184"/>
+
+                                    <!-- 3/4 Wooden Baseboard Trim (Drops cleanly below hero buttons so no lines cross text or progress bar) -->
+                                    <polygon class="sf-baseboard-l" points="279,320 892,173 892,184 325,320"/>
+                                    <polygon class="sf-baseboard-r" points="892,173 1100,235.4 1100,246.4 892,184"/>
+                                    <line class="sf-ink-soft" x1="279" y1="320" x2="892" y2="173" stroke-width="1.35" opacity="0.26"/>
+                                    <line class="sf-ink-soft" x1="892" y1="173" x2="1100" y2="235.4" stroke-width="1.35" opacity="0.28"/>
+                                    <!-- Inside Room Corner Vertical Seam -->
+                                    <line class="sf-ink-soft" x1="892" y1="0" x2="892" y2="184" stroke-width="1.5" opacity="0.26"/>
+
+                                    <!-- 2. True 3/4 Wooden Floor Plane (Nibby's Angled Desk & Chair Sit 100% Grounded on This Floor!) -->
+                                    <polygon class="sf-floor" points="325,320 892,184 1100,246.4 1100,320"/>
+                                    <line class="sf-ink-soft" x1="325" y1="320" x2="892" y2="184" stroke-width="1.8" opacity="0.34"/>
+                                    <line class="sf-ink-soft" x1="892" y1="184" x2="1100" y2="246.4" stroke-width="1.8" opacity="0.36"/>
+                                    <!-- Perspective Wood Plank Seams (Parallel to Right Wall +0.30, Cross-Joints Parallel to Left Wall -0.24) -->
+                                    <g class="sf-ink-soft" stroke-width="1.2" opacity="0.19">
+                                        <line x1="432" y1="294.4" x2="517" y2="320"/>
+                                        <line x1="548" y1="266.6" x2="726" y2="320"/>
+                                        <line x1="664" y1="238.7" x2="935" y2="320"/>
+                                        <line x1="780" y1="210.9" x2="1100" y2="306.9"/>
+                                        <!-- Staggered Plank Cross-Joints -->
+                                        <line x1="624" y1="289.4" x2="732" y2="263.5"/>
+                                        <line x1="820" y1="255.1" x2="924" y2="230.1"/>
                                     </g>
 
-                                    <!-- 2. Soft Oval Woven Rug Positioned Naturally UNDER Nibby's Desk & Chair -->
-                                    <g transform="translate(895, 282)" opacity="0.82">
-                                        <ellipse class="sf-rug sf-ink-soft" cx="0" cy="0" rx="168" ry="28" stroke-width="1.8" stroke-opacity="0.34"/>
-                                        <ellipse class="sf-rug-inner sf-ink-soft" cx="0" cy="0" rx="142" ry="20" stroke-width="1.3" stroke-dasharray="6 5" stroke-opacity="0.28"/>
+                                    <!-- 3. 3/4 Perspective Woven Study Rug Positioned Under Nibby's Angled Desk & Chair -->
+                                    <g transform="translate(912, 266) rotate(-5)" opacity="0.92">
+                                        <g class="sf-ink-soft" stroke-width="1.5" opacity="0.32">
+                                            <line x1="-158" y1="-8" x2="-167" y2="-6"/>
+                                            <line x1="-160" y1="-1" x2="-170" y2="1"/>
+                                            <line x1="-157" y1="6" x2="-166" y2="8"/>
+                                            <line x1="157" y1="-6" x2="166" y2="-8"/>
+                                            <line x1="160" y1="1" x2="170" y2="-1"/>
+                                            <line x1="158" y1="8" x2="167" y2="6"/>
+                                        </g>
+                                        <ellipse class="sf-rug sf-ink-soft" cx="0" cy="0" rx="158" ry="36" stroke-width="1.8" stroke-opacity="0.36"/>
+                                        <ellipse class="sf-rug-inner sf-ink-soft" cx="0" cy="0" rx="134" ry="26" stroke-width="1.3" stroke-dasharray="6 5" stroke-opacity="0.3"/>
                                     </g>
 
-                                    <!-- 3. Soft Slanted Sunlight Shaft from the Window (Flat Matte Translucent Polygon, Zero Gradient) -->
-                                    <polygon class="sf-sunbeam" points="736,184 892,184 745,320 565,320"/>
+                                    <!-- 4. Soft Slanted Sunlight Shaft Casting Diagonal Warmth from Left-Wall Window onto Nibby's Floor/Rug -->
+                                    <polygon class="sf-sunbeam" points="703,153 825,123.7 932,304 744,318"/>
 
-                                    <!-- 4. Realistic Eye-Level Study Window (Sill at y=182, well above floor!) -->
-                                    <g transform="translate(724, 24)" opacity="0.9">
-                                        <!-- Wooden Curtain Rod with Round Finials -->
-                                        <line class="sf-ink" x1="-14" y1="16" x2="194" y2="16" stroke-width="3.2" stroke-opacity="0.52"/>
-                                        <circle class="sf-wood-dark sf-ink" cx="-16" cy="16" r="4.5" stroke-width="1.8" stroke-opacity="0.52"/>
-                                        <circle class="sf-wood-dark sf-ink" cx="196" cy="16" r="4.5" stroke-width="1.8" stroke-opacity="0.52"/>
+                                    <!-- 5. 3/4 Perspective Recessed Study Window on Left Wall (x=694..834, Slope -0.24, Clear of Left Pills) -->
+                                    <g opacity="0.94">
+                                        <!-- Angled Wooden Curtain Rod & Round Finials -->
+                                        <line class="sf-ink" x1="682" y1="55.9" x2="846" y2="16.5" stroke-width="3" stroke-opacity="0.52"/>
+                                        <circle class="sf-wood-dark sf-ink" cx="680" cy="56.4" r="4.1" stroke-width="1.7" stroke-opacity="0.52"/>
+                                        <circle class="sf-wood-dark sf-ink" cx="848" cy="16" r="4.1" stroke-width="1.7" stroke-opacity="0.52"/>
 
-                                        <!-- Outer Hand-Drawn Wooden Window Frame -->
-                                        <rect class="sf-wood sf-ink" x="8" y="20" width="164" height="142" rx="12" stroke-width="2.3" stroke-opacity="0.54"/>
-                                        <defs>
-                                            <clipPath id="sf-hero-win-clip">
-                                                <rect x="17" y="29" width="146" height="124" rx="6"/>
-                                            </clipPath>
-                                        </defs>
+                                        <!-- Outer Hand-Drawn 3/4 Wooden Window Casement -->
+                                        <polygon class="sf-wood sf-ink" points="694,59 834,25.4 834,131.4 694,165" stroke-width="2.2" stroke-opacity="0.54"/>
 
-                                        <!-- OUTSIDE VIEW: DAYTIME SKY (Clouds stay strictly OUTSIDE the window!) -->
+                                        <!-- 3D Inner Recessed Window Jamb & Sill Depth Reveal -->
+                                        <polygon class="sf-wood-dark sf-ink-soft" points="825,36.7 831,35.3 831,126.5 825,123.7" stroke-width="1.3" stroke-opacity="0.44"/>
+                                        <polygon class="sf-wood-dark sf-ink-soft" points="703,153 825,123.7 831,126.5 703,157.2" stroke-width="1.3" stroke-opacity="0.44"/>
+
+                                        <!-- OUTSIDE VIEW: DAYTIME SKY -->
                                         <g class="sf-scene-day" clip-path="url(#sf-hero-win-clip)">
-                                            <rect x="15" y="27" width="150" height="128" fill="#e1f1fb"/>
-                                            <!-- Warm Sun Outside -->
-                                            <g class="sf-anim-sun" transform="translate(128, 56)">
-                                                <circle cx="0" cy="0" r="18" fill="#fce8b2" opacity="0.6"/>
-                                                <circle cx="0" cy="0" r="11" fill="#f7cc6d" class="sf-ink" stroke-width="1.5" stroke-opacity="0.4"/>
+                                            <rect x="698" y="32" width="134" height="128" fill="#dff0fb"/>
+                                            <!-- Warm Sun Outside (Nested static translate + inner scale animation) -->
+                                            <g transform="translate(796, 61)">
+                                                <g class="sf-anim-sun">
+                                                    <circle cx="0" cy="0" r="16.5" fill="#fce8b2" opacity="0.64"/>
+                                                    <circle cx="0" cy="0" r="10.2" fill="#f7cc6d" class="sf-ink" stroke-width="1.5" stroke-opacity="0.42"/>
+                                                </g>
                                             </g>
                                             <!-- Drifting Clouds Outside Window -->
-                                            <g class="sf-anim-cloud-a">
-                                                <path class="sf-cloud sf-ink-soft" stroke-width="1.3" stroke-opacity="0.28" d="M32 82c0-4 3-7 7-7 2-5 6-9 12-9 6 0 10 4 11 9 4 1 6 3 6 7 0 4-3 6-7 6H39c-4 0-7-2-7-6Z"/>
+                                            <g transform="translate(720, 92)">
+                                                <g class="sf-anim-cloud-a">
+                                                    <path class="sf-cloud sf-ink-soft" stroke-width="1.2" stroke-opacity="0.28" d="M0 0c0-3.4 2.5-5.8 5.8-5.8 1.8-4.3 5.2-7.6 10-7.6 5 0 8.4 3.3 9.2 7.6 3.3 0.9 5 2.5 5 5.8 0 3.3-2.5 5-5.8 5H5.8C2.5 5 0 3.3 0 0Z"/>
+                                                </g>
                                             </g>
-                                            <g class="sf-anim-cloud-b">
-                                                <path class="sf-cloud sf-ink-soft" stroke-width="1.2" stroke-opacity="0.26" d="M98 96c0-3 3-6 6-6 2-5 6-8 10-8 5 0 9 3 10 8 3 1 5 3 5 6 0 3-2 6-6 6h-19c-3 0-6-3-6-6Z"/>
+                                            <g transform="translate(768, 95)">
+                                                <g class="sf-anim-cloud-b">
+                                                    <path class="sf-cloud sf-ink-soft" stroke-width="1.15" stroke-opacity="0.26" d="M0 0c0-2.7 2.4-5 5-5 1.6-4 5-6.5 8.4-6.5 4.2 0 7.5 2.5 8.2 6.5 2.5 0.8 4.2 2.4 4.2 5 0 2.5-1.7 5-5 5H5C2.4 5 0 2.5 0 0Z"/>
+                                                </g>
                                             </g>
-                                            <!-- Distant Green Hills & Tree Outside -->
-                                            <path d="M15 130 Q 60 112 108 126 T 168 122 L 168 156 L 15 156 Z" fill="#cde3c4" class="sf-ink-soft" stroke-width="1.4" stroke-opacity="0.28"/>
-                                            <path d="M15 140 Q 86 126 168 138 L 168 156 L 15 156 Z" fill="#b8d8be" class="sf-ink-soft" stroke-width="1.4" stroke-opacity="0.32"/>
-                                            <g transform="translate(46, 118)">
-                                                <line x1="0" y1="3" x2="0" y2="12" class="sf-ink" stroke-width="1.8" stroke-opacity="0.45"/>
-                                                <circle cx="0" cy="0" r="7" fill="#9bc7a4" class="sf-ink" stroke-width="1.4" stroke-opacity="0.38"/>
+                                            <!-- Distant Green Hills & Tree -->
+                                            <path d="M698 132 Q 738 112 778 119 T 832 110 L 832 160 L 698 160 Z" fill="#cde3c4" class="sf-ink-soft" stroke-width="1.3" stroke-opacity="0.28"/>
+                                            <path d="M698 141 Q 762 121 832 125 L 832 160 L 698 160 Z" fill="#b8d8be" class="sf-ink-soft" stroke-width="1.3" stroke-opacity="0.32"/>
+                                            <g transform="translate(728, 122)">
+                                                <line x1="0" y1="3" x2="0" y2="11" class="sf-ink" stroke-width="1.7" stroke-opacity="0.45"/>
+                                                <circle cx="0" cy="0" r="6.2" fill="#9bc7a4" class="sf-ink" stroke-width="1.3" stroke-opacity="0.38"/>
                                             </g>
                                         </g>
 
                                         <!-- OUTSIDE VIEW: NIGHTTIME SKY -->
                                         <g class="sf-scene-night" clip-path="url(#sf-hero-win-clip)">
-                                            <rect x="15" y="27" width="150" height="128" fill="#1d2442"/>
-                                            <g class="sf-anim-moon" transform="translate(126, 58)">
-                                                <circle cx="0" cy="0" r="18" fill="#fde68a" opacity="0.14"/>
-                                                <path d="M3 -11 A 12 12 0 1 0 11 8 A 9.5 9.5 0 1 1 3 -11 Z" fill="#fde68a" class="sf-ink" stroke-width="1.3" stroke-opacity="0.45"/>
+                                            <rect x="698" y="32" width="134" height="128" fill="#1c2440"/>
+                                            <!-- Crescent Moon (Nested static translate + inner rock animation) -->
+                                            <g transform="translate(794, 62)">
+                                                <g class="sf-anim-moon">
+                                                    <circle cx="0" cy="0" r="16.5" fill="#fde68a" opacity="0.15"/>
+                                                    <path d="M2.8 -10 A 10.6 10.6 0 1 0 9.8 7.2 A 8.5 8.5 0 1 1 2.8 -10 Z" fill="#fde68a" class="sf-ink" stroke-width="1.3" stroke-opacity="0.45"/>
+                                                </g>
                                             </g>
-                                            <path class="sf-anim-star-1" d="M48 54 l1.4 3.5 3.5 1.4-3.5 1.4-1.4 3.5-1.4-3.5-3.5-1.4 3.5-1.4Z" fill="#fef3c7"/>
-                                            <circle class="sf-anim-star-2" cx="82" cy="44" r="1.6" fill="#fde68a"/>
-                                            <circle class="sf-anim-star-3" cx="58" cy="92" r="1.5" fill="#c7d2fe"/>
-                                            <circle class="sf-anim-star-1" cx="136" cy="96" r="1.8" fill="#fef3c7"/>
-                                            <path d="M15 134 Q 78 118 168 132 L 168 156 L 15 156 Z" fill="#273057" class="sf-ink-soft" stroke-width="1.3" stroke-opacity="0.3"/>
+                                            <g transform="translate(728, 70)"><path class="sf-anim-star-1" d="M0 -4.2 l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z" fill="#fef3c7"/></g>
+                                            <g transform="translate(758, 56)"><circle class="sf-anim-star-2" cx="0" cy="0" r="1.5" fill="#fde68a"/></g>
+                                            <g transform="translate(740, 104)"><circle class="sf-anim-star-3" cx="0" cy="0" r="1.4" fill="#fde68a" opacity="0.85"/></g>
+                                            <g transform="translate(802, 96)"><circle class="sf-anim-star-1" cx="0" cy="0" r="1.6" fill="#fef3c7"/></g>
+                                            <path d="M698 138 Q 758 117 832 122 L 832 160 L 698 160 Z" fill="#263052" class="sf-ink-soft" stroke-width="1.3" stroke-opacity="0.32"/>
                                         </g>
 
-                                        <!-- Window Crossbar Mullions -->
-                                        <line x1="90" y1="28" x2="90" y2="154" class="sf-wood sf-ink" stroke-width="3" stroke-opacity="0.5"/>
-                                        <line x1="17" y1="92" x2="163" y2="92" class="sf-wood sf-ink" stroke-width="3" stroke-opacity="0.5"/>
+                                        <!-- 3/4 Window Glass Outline & Perspective Crossbar Mullions -->
+                                        <polygon fill="none" class="sf-ink" points="703,66 825,36.7 825,123.7 703,153" stroke-width="1.7" stroke-opacity="0.46"/>
+                                        <line x1="764" y1="51.4" x2="764" y2="138.4" class="sf-wood sf-ink" stroke-width="2.7" stroke-opacity="0.5"/>
+                                        <line x1="703" y1="109.5" x2="825" y2="80.2" class="sf-wood sf-ink" stroke-width="2.7" stroke-opacity="0.5"/>
 
-                                        <!-- Hanging Curtains Tied Neatly on Both Sides of Rod -->
-                                        <g class="sf-anim-curtain-l">
-                                            <path class="sf-curtain sf-ink" stroke-width="1.9" stroke-opacity="0.48" d="M2 18 L 36 18 C 32 54, 28 78, 16 112 C 26 132, 24 150, 14 166 L 2 166 Z"/>
-                                            <path class="sf-curtain-sh sf-ink" stroke-width="1.6" stroke-opacity="0.45" d="M2 110 Q 10 114 17 110" fill="none"/>
+                                        <!-- Soft Curtains Tied Neatly Along the Angled Rod -->
+                                        <g transform="translate(688, 54.5)">
+                                            <g class="sf-anim-curtain-l">
+                                                <path class="sf-curtain sf-ink" stroke-width="1.8" stroke-opacity="0.48" d="M0 1 L 28 -6.5 C 25 26, 21 51, 12 79 C 19 95, 18 108, 10 118 L 0 120 Z"/>
+                                                <path class="sf-curtain-sh sf-ink" stroke-width="1.5" stroke-opacity="0.44" d="M0 80 Q 6 83 13 79" fill="none"/>
+                                            </g>
                                         </g>
-                                        <g class="sf-anim-curtain-r">
-                                            <path class="sf-curtain sf-ink" stroke-width="1.9" stroke-opacity="0.48" d="M178 18 L 144 18 C 148 54, 152 78, 164 112 C 154 132, 156 150, 166 166 L 178 166 Z"/>
-                                            <path class="sf-curtain-sh sf-ink" stroke-width="1.6" stroke-opacity="0.45" d="M178 110 Q 170 114 163 110" fill="none"/>
+                                        <g transform="translate(840, 18)">
+                                            <g class="sf-anim-curtain-r">
+                                                <path class="sf-curtain sf-ink" stroke-width="1.8" stroke-opacity="0.48" d="M0 1 L -28 7.5 C -25 38, -21 60, -12 86 C -19 100, -18 111, -10 120 L 0 117 Z"/>
+                                                <path class="sf-curtain-sh sf-ink" stroke-width="1.5" stroke-opacity="0.44" d="M0 83 Q -6 87 -13 85" fill="none"/>
+                                            </g>
                                         </g>
 
-                                        <!-- Wooden Window Sill -->
-                                        <rect class="sf-wood-dark sf-ink" x="-2" y="158" width="184" height="11" rx="5.5" stroke-width="2.1" stroke-opacity="0.52"/>
+                                        <!-- 3D Protruding Wooden Window Sill (Parallel to Left Wall -0.24) -->
+                                        <polygon class="sf-wood sf-ink" points="686,164 840,127 844,129.2 690,166.2" stroke-width="1.7" stroke-opacity="0.5"/>
+                                        <polygon class="sf-wood-dark sf-ink" points="690,166.2 844,129.2 844,136 690,173" stroke-width="1.9" stroke-opacity="0.52"/>
+                                        <polygon class="sf-wood-dark sf-ink" points="686,164 690,166.2 690,173 686,170.8" stroke-width="1.7" stroke-opacity="0.5"/>
                                     </g>
 
-                                    <!-- 5. Realistic Hanging Pendant Lamp (Ceiling Top-Center-Right, Gentle Sway) -->
-                                    <g class="sf-anim-lamp" transform="translate(642, 0)" opacity="0.82">
-                                        <line class="sf-ink" x1="0" y1="0" x2="0" y2="34" stroke-width="2" stroke-opacity="0.45"/>
-                                        <!-- Soft Warm Lamp Glow Cone (Visible Mainly in Night Mode) -->
-                                        <polygon class="sf-scene-night sf-lamp-glow" points="-16,52 16,52 54,148 -54,148"/>
-                                        <path class="sf-lamp-shade sf-ink" stroke-width="2" stroke-opacity="0.52" d="M-20 50 C -18 34, 18 34, 20 50 Z"/>
-                                        <circle class="sf-gold" cx="0" cy="51" r="5" opacity="0.85"/>
-                                    </g>
+                                    <!-- 6. 3/4 Perspective Floating Wooden Shelf on Right Wall (x=962..1068, Slope +0.30 Above Nibby's Desk — Zero Overlap With Text!) -->
+                                    <g opacity="0.9">
+                                        <!-- Under-Shelf Wooden Corbel Brackets -->
+                                        <polygon class="sf-wood-dark sf-ink" points="976,110 976,120.5 985,112.7" stroke-width="1.6" stroke-opacity="0.48"/>
+                                        <polygon class="sf-wood-dark sf-ink" points="1048,131.6 1048,142 1039,128.9" stroke-width="1.6" stroke-opacity="0.48"/>
 
-                                    <!-- 6. Realistic Wall Shelf (Books + Mini Round Clock + Swaying Potted Plant — NO hot tea mug up high!) -->
-                                    <g transform="translate(534, 108)" opacity="0.84">
-                                        <!-- Wooden Brackets & Shelf Plank -->
-                                        <path class="sf-wood-dark sf-ink" stroke-width="1.8" stroke-opacity="0.48" d="M16 42 L 16 53 L 26 42 Z M 114 42 L 114 53 L 104 42 Z"/>
-                                        <rect class="sf-wood sf-ink" x="0" y="34" width="130" height="9" rx="4.5" stroke-width="2" stroke-opacity="0.52"/>
+                                        <!-- Hardcover Books Stepping Down-Right Along Right-Wall Shelf (+0.30) -->
+                                        <polygon class="sf-blush sf-ink" points="972,76 982,79 982,104 972,101" stroke-width="1.7" stroke-opacity="0.52"/>
+                                        <line class="sf-ink" x1="972" y1="82" x2="982" y2="85" stroke-width="1.2" stroke-opacity="0.34"/>
+                                        <polygon class="sf-sage sf-ink" points="983,83.3 992,86 992,107 983,104.3" stroke-width="1.7" stroke-opacity="0.52"/>
+                                        <polygon class="sf-gold sf-ink" points="993,84.3 1002,87 1002,110 993,107.3" stroke-width="1.7" stroke-opacity="0.52"/>
 
-                                        <!-- Hardcover Books -->
-                                        <rect class="sf-blush sf-ink" x="10" y="8" width="12" height="26" rx="2.5" stroke-width="1.8" stroke-opacity="0.5"/>
-                                        <line class="sf-ink" x1="10" y1="14" x2="22" y2="14" stroke-width="1.2" stroke-opacity="0.35"/>
-                                        <rect class="sf-sage sf-ink" x="23" y="12" width="11" height="22" rx="2.5" stroke-width="1.8" stroke-opacity="0.5"/>
-                                        <rect class="sf-gold sf-ink" x="35" y="10" width="11" height="24" rx="2.5" stroke-width="1.8" stroke-opacity="0.5"/>
-                                        <g transform="rotate(-14 52 32)">
-                                            <rect class="sf-slate sf-ink" x="48" y="13" width="10" height="21" rx="2.5" stroke-width="1.8" stroke-opacity="0.5"/>
+                                        <!-- Mini Round Study Clock on Right-Wall Shelf -->
+                                        <g transform="translate(1020, 107)">
+                                            <circle class="sf-cloud sf-ink" cx="0" cy="0" r="9.2" stroke-width="1.8" stroke-opacity="0.52"/>
+                                            <circle class="sf-blush" cx="-6" cy="-7" r="2.4" opacity="0.84"/>
+                                            <circle class="sf-blush" cx="6" cy="-7" r="2.4" opacity="0.84"/>
+                                            <line class="sf-ink" x1="0" y1="0" x2="0" y2="-4.6" stroke-width="1.5" stroke-opacity="0.56"/>
+                                            <line class="sf-ink" x1="0" y1="0" x2="3.9" y2="1.3" stroke-width="1.4" stroke-opacity="0.56"/>
+                                            <circle cx="0" cy="0" r="1" fill="#6b5344" opacity="0.65"/>
                                         </g>
 
-                                        <!-- Cute Mini Round Study Clock -->
-                                        <g transform="translate(79, 23)">
-                                            <circle class="sf-cloud sf-ink" cx="0" cy="0" r="10.5" stroke-width="1.9" stroke-opacity="0.52"/>
-                                            <circle class="sf-blush" cx="-7" cy="-8" r="2.8" opacity="0.8"/>
-                                            <circle class="sf-blush" cx="7" cy="-8" r="2.8" opacity="0.8"/>
-                                            <line class="sf-ink" x1="0" y1="0" x2="0" y2="-5.5" stroke-width="1.6" stroke-opacity="0.55"/>
-                                            <line class="sf-ink" x1="0" y1="0" x2="4.5" y2="1.5" stroke-width="1.5" stroke-opacity="0.55"/>
-                                            <circle class="sf-ink" cx="0" cy="0" r="1.2" fill="#6b5344" opacity="0.6"/>
-                                        </g>
-
-                                        <!-- Potted Plant with Swaying Leaves -->
-                                        <g transform="translate(110, 17)">
+                                        <!-- Terracotta Potted Plant with Swaying Leaves on Right-Wall Shelf -->
+                                        <g transform="translate(1048, 109.5)">
                                             <g class="sf-anim-leaf">
-                                                <path class="sf-sage-dark sf-ink" stroke-width="1.7" stroke-opacity="0.48" d="M0 4 C -10 -3, -12 -13, -4 -15 C 1 -9, 2 -2, 0 4 Z"/>
-                                                <path class="sf-sage sf-ink" stroke-width="1.7" stroke-opacity="0.48" d="M1 4 C 11 -3, 13 -13, 4 -15 C 0 -9, -1 -2, 1 4 Z"/>
-                                                <path class="sf-sage sf-ink" stroke-width="1.7" stroke-opacity="0.48" d="M0 3 C -3 -7, 0 -17, 1 -19 C 4 -12, 3 -4, 0 3 Z"/>
+                                                <path class="sf-sage-dark sf-ink" stroke-width="1.6" stroke-opacity="0.48" d="M0 3.5 C -8.5 -3, -10.5 -11, -3.2 -13 C 1 -8, 2 -2, 0 3.5 Z"/>
+                                                <path class="sf-sage sf-ink" stroke-width="1.6" stroke-opacity="0.48" d="M1 3.5 C 9.5 -3, 11.5 -11, 3.2 -13 C 0 -8, -1 -2, 1 3.5 Z"/>
+                                                <path class="sf-sage sf-ink" stroke-width="1.6" stroke-opacity="0.48" d="M0 2.5 C -2.6 -6, 0 -14.5, 1 -16.5 C 3.4 -10.5, 2.6 -3.2, 0 2.5 Z"/>
                                             </g>
-                                            <path d="M-8 3 L 8 3 L 6 17 L -6 17 Z" fill="#e2a583" class="sf-ink" stroke-width="1.8" stroke-opacity="0.5"/>
-                                            <rect x="-10" y="1" width="20" height="4.5" rx="2.2" fill="#ebb494" class="sf-ink" stroke-width="1.8" stroke-opacity="0.5"/>
+                                            <path d="M-7 2.8 L 7 2.8 L 5.2 14.5 L -5.2 14.5 Z" fill="#e2a583" class="sf-ink" stroke-width="1.7" stroke-opacity="0.5"/>
+                                            <rect x="-8.5" y="1" width="17" height="3.9" rx="1.9" fill="#ebb494" class="sf-ink" stroke-width="1.7" stroke-opacity="0.5"/>
+                                        </g>
+
+                                        <!-- 3D Wooden Shelf Plank (Top Face + Front Edge + Left 3D End-Cap Facing Viewer) -->
+                                        <polygon class="sf-wood sf-ink" points="966,97 1068,127.6 1064,130.2 962,99.6" stroke-width="1.6" stroke-opacity="0.48"/>
+                                        <polygon class="sf-wood-dark sf-ink" points="962,99.6 1064,130.2 1064,136.4 962,105.8" stroke-width="1.8" stroke-opacity="0.52"/>
+                                        <polygon class="sf-wood-dark sf-ink" points="962,99.6 966,97 966,103.2 962,105.8" stroke-width="1.7" stroke-opacity="0.5"/>
+                                    </g>
+
+                                    <!-- 7. Hanging Ceiling Pendant Lamp (Nested static translate(650,0), short cord y=0..40 clear above & right of pills!) -->
+                                    <g transform="translate(650, 0)" opacity="0.88">
+                                        <g class="sf-anim-lamp">
+                                            <line class="sf-ink" x1="0" y1="0" x2="0" y2="24" stroke-width="2" stroke-opacity="0.48"/>
+                                            <polygon class="sf-scene-night sf-lamp-glow" points="-16,39 16,39 54,134 -54,134"/>
+                                            <path class="sf-lamp-shade sf-ink" stroke-width="2" stroke-opacity="0.54" d="M-18 38 C -16 23, 16 23, 18 38 Z"/>
+                                            <circle class="sf-gold" cx="0" cy="39" r="4.4" opacity="0.88"/>
                                         </g>
                                     </g>
 
-                                    <!-- 7. Gentle Dust Motes Floating ONLY Inside the Warm Sunbeam / Lamp Light -->
+                                    <!-- 8. Gentle Dust Motes Floating Inside the Diagonal Sunbeam -->
                                     <g>
-                                        <circle class="sf-mote sf-anim-mote-1" cx="722" cy="212" r="2.2"/>
-                                        <circle class="sf-mote sf-anim-mote-2" cx="688" cy="248" r="1.8"/>
-                                        <circle class="sf-mote sf-anim-mote-3" cx="762" cy="232" r="2"/>
-                                        <circle class="sf-mote sf-anim-mote-1" cx="654" cy="272" r="1.6"/>
-                                        <circle class="sf-mote sf-anim-mote-2" cx="748" cy="264" r="1.8"/>
+                                        <circle class="sf-mote sf-anim-mote-1" cx="768" cy="186" r="2.1"/>
+                                        <circle class="sf-mote sf-anim-mote-2" cx="806" cy="218" r="1.8"/>
+                                        <circle class="sf-mote sf-anim-mote-3" cx="754" cy="238" r="1.9"/>
+                                        <circle class="sf-mote sf-anim-mote-1" cx="834" cy="248" r="1.6"/>
+                                        <circle class="sf-mote sf-anim-mote-2" cx="786" cy="270" r="1.8"/>
                                     </g>
 
-                                    <!-- 8. Reactive Focus Sparkles (Rise Softly Around Nibby When Studying) -->
+                                    <!-- 10. Reactive Focus Sparkles Around Nibby When Studying -->
                                     <g class="sf-focus-sparks">
                                         <path class="sf-fspark-1" d="M812 184 l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5Z" fill="#f59e0b"/>
                                         <path class="sf-fspark-2" d="M978 176 l2.2 5.2 5.2 2.2-5.2 2.2-2.2 5.2-2.2-5.2-5.2-2.2 5.2-2.2Z" fill="#ef86aa"/>
@@ -3227,18 +3436,19 @@ nav.fixed.bottom-0 {
                                         <span class="font-semibold hero-muted">ความคืบหน้าวันนี้</span>
                                         <span id="dash-goal-pct" class="font-extrabold hero-strong" style="font-variant-numeric:tabular-nums">0%</span>
                                     </div>
-                                    <div class="w-full h-1.5 rounded-full hero-track overflow-hidden">
+                                    <div class="w-full h-2.5 rounded-full hero-track overflow-hidden">
                                         <div id="dash-goal-bar" class="h-full rounded-full hero-fill transition-all duration-300" style="width:0%"></div>
                                     </div>
                                 </div>
 
-                                <div class="flex items-center gap-4 pt-1">
-                                    <button type="button" onclick="openAddEventModal()" class="hero-btn px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5">
+                                <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                                    <button type="button" onclick="openAddEventModal()" class="hero-btn px-4 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 transition">
                                         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
                                         <span>เพิ่มงาน</span>
                                     </button>
-                                    <button type="button" onclick="switchTab('settings')" class="sf-hero-link text-xs font-bold hover:underline">
-                                        ปรับสีธีม
+                                    <button type="button" onclick="switchTab('settings')" class="sf-hero-link px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition">
+                                        <svg class="w-3.5 h-3.5 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".8" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".8" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9Z"/></svg>
+                                        <span>ปรับสีธีม</span>
                                     </button>
                                 </div>
                             </div>
@@ -3701,8 +3911,8 @@ nav.fixed.bottom-0 {
                                 <li>สร้างห้องส่วนตัวด้วยชื่อห้องที่คุณต้องการ ระบบจะสร้างรหัสห้องอัตโนมัติ (เช่น STD-XXXX)</li>
                                 <li>แชร์รหัสให้เพื่อนนำมาใส่ช่องด้านบนเพื่อเข้าห้องเดียวกัน</li>
                                 <li>ภายในห้องมีระบบแชทสดและรายชื่อเพื่อนที่กำลังอ่านหนังสือร่วมกับคุณ</li>
-                                <li>เจ้าของห้อง (Host) มีสิทธิ์กด **"ยุบห้องนี้"** เพื่อปิดห้องและเตะทุกคนออกได้ทันที</li>
-                                <li>ระบบมี **Auto-Disband**: หากสมาชิกออกจากห้องจนเหลือ 0 คน ห้องจะถูกลบอัตโนมัติ</li>
+                                <li>เจ้าของห้อง (Host) มีสิทธิ์กด <strong class="font-bold">"ยุบห้องนี้"</strong> เพื่อปิดห้องและเตะทุกคนออกได้ทันที</li>
+                                <li>ระบบมี <strong class="font-bold">Auto-Disband</strong>: หากสมาชิกออกจากห้องจนเหลือ 0 คน ห้องจะถูกลบอัตโนมัติ</li>
                             </ul>
                         </div>
                     </div>
@@ -7443,18 +7653,23 @@ nav.fixed.bottom-0 {
             return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
         }
 
+        function mixHex(hexA, hexB, ratioB) {
+            const a = hexToRgb(hexA);
+            const b = hexToRgb(hexB);
+            const mr = Math.round(a.r + (b.r - a.r) * ratioB);
+            const mg = Math.round(a.g + (b.g - a.g) * ratioB);
+            const mb = Math.round(a.b + (b.b - a.b) * ratioB);
+            return '#' + [mr, mg, mb].map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
+        }
+
         function mixWithWhite(hex, ratio) {
-            const { r, g, b } = hexToRgb(hex);
-            const mr = Math.round(r + (255 - r) * ratio);
-            const mg = Math.round(g + (255 - g) * ratio);
-            const mb = Math.round(b + (255 - b) * ratio);
-            return '#' + [mr, mg, mb].map(v => v.toString(16).padStart(2, '0')).join('');
+            return mixHex(hex, '#ffffff', ratio);
         }
 
         function getContrastInk(hex) {
             const { r, g, b } = hexToRgb(hex);
             const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-            return lum > 0.58 ? '#1a151d' : '#ffffff';
+            return lum > 0.58 ? '#2b221d' : '#ffffff';
         }
 
         function loadThemePrefs() {
@@ -7475,12 +7690,28 @@ nav.fixed.bottom-0 {
             const hero = prefs.hero || mixWithWhite(accent, 0.35);
             const { r, g, b } = hexToRgb(accent);
             root.style.setProperty('--accent', accent);
+            root.style.setProperty('--accent-hover', mode === 'light' ? mixHex(accent, '#332924', 0.12) : mixHex(accent, '#ffffff', 0.16));
             root.style.setProperty('--accent-ink', getContrastInk(accent));
             root.style.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, ${mode === 'light' ? '0.16' : '0.15'})`);
             root.style.setProperty('--accent-border', `rgba(${r}, ${g}, ${b}, 0.4)`);
             root.style.setProperty('--hero-bg', hero);
             root.style.setProperty('--hero-ink', getContrastInk(hero));
-            root.style.setProperty('--hero-sub', getContrastInk(hero) === '#1a151d' ? '#4f4054' : 'rgba(255,255,255,0.82)');
+            root.style.setProperty('--hero-sub', getContrastInk(hero) === '#2b221d' ? '#5c4d44' : 'rgba(255,255,255,0.82)');
+
+            // Harmonize 3/4 Study Room Curtains, Woven Rug & Accent Book with Selected Theme
+            if (mode === 'light') {
+                root.style.setProperty('--room-curtain', mixHex(accent, '#fbf5ec', 0.56));
+                root.style.setProperty('--room-curtain-sh', mixHex(accent, '#e6d7c4', 0.38));
+                root.style.setProperty('--room-rug', mixHex(accent, '#fbf5ec', 0.68));
+                root.style.setProperty('--room-rug-inner', mixHex(accent, '#fffdf9', 0.82));
+                root.style.setProperty('--room-accent-book', mixHex(accent, '#fbf5ec', 0.16));
+            } else {
+                root.style.setProperty('--room-curtain', mixHex(accent, '#24201d', 0.72));
+                root.style.setProperty('--room-curtain-sh', mixHex(accent, '#1b1815', 0.78));
+                root.style.setProperty('--room-rug', mixHex(accent, '#221e1b', 0.80));
+                root.style.setProperty('--room-rug-inner', mixHex(accent, '#2b2622', 0.78));
+                root.style.setProperty('--room-accent-book', mixHex(accent, '#24201d', 0.24));
+            }
 
             // Sync Settings UI controls
             document.getElementById('mode-btn-dark')?.classList.toggle('active', mode === 'dark');
